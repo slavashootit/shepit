@@ -1,0 +1,59 @@
+# Shepit
+
+Native voice dictation for **macOS on Apple Silicon** (`M1`–`M4`). Hold the right `Option (⌥)`, speak naturally, and about a quarter of a second later the text is pasted into the active field of your chat, editor or notes.
+
+**[Project page and live demo →](https://slavashootit.github.io/shepit/)** · **[Download `.dmg` (Apple Silicon) →](https://github.com/slavashootit/shepit/releases/latest)** · [Українською](README.md)
+
+> The app interface is in Ukrainian. Recognition works for 25 languages, English included.
+
+---
+
+## Quick install (15 seconds)
+
+One command in Terminal installs `/Applications/Шепіт.app`, clears the Gatekeeper quarantine and opens the app:
+
+```bash
+curl -fsSL https://slavashootit.github.io/shepit/install.sh | zsh
+```
+
+Or download **[`Shepit-AppleSilicon.dmg`](https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg)** and drag the app into `Applications`.
+
+After the first launch:
+1. Allow **Microphone** and **Accessibility** (for instant auto-paste).
+2. Open the **Models** tab and click **Install local model (~2.34 GB)**. The app sets up Apple MLX and downloads the offline model weights.
+
+---
+
+## Why Shepit
+
+- **Instant offline recognition on the Apple GPU (`Parakeet TDT 0.6B v3` via MLX):** the model stays warm in memory. A phrase is recognized in ~`0.25 s` with no internet and no subscription (25 languages, including Ukrainian and English).
+- **Smart brand-name backup (`Groq Whisper Large v3`):** with a free Groq key, hybrid mode re-checks only the phrases where the local model was unsure of a word or heard a foreign product name.
+- **Two ways to use the right `Option (⌥)`:**
+  - **Hold (push-to-talk):** hold `Option` to record, release to paste.
+  - **Short tap (`< 280 ms`):** hands-free recording for longer thoughts; tap again to finish, `Esc` to cancel.
+- **Doesn't go deaf after sleep:** every recording opens a fresh `AVAudioEngine` session on the live `AudioDeviceID` (survives laptop sleep, AirPods switching and external USB mics), and the global `CGEventTap` recovers by itself after system timeouts.
+- **AI modes, dictionary and history:**
+  - **Voice to text**, **Clean thought** (removes filler words and slips) and **Translate to English** (`⌥⇧K`), with modes bound to specific apps.
+  - Custom term dictionary and instant replacements.
+  - Full local stats (words, WPM, time saved, activity by app) and searchable history in SQLite (`~/Library/Application Support/Shepit/`); replay a recording or re-transcribe any audio file by dropping it into the window.
+
+---
+
+## Build from source
+
+Apple Silicon Mac (`macOS 14 Sonoma` or later) with `Xcode Command Line Tools` (`xcode-select --install`):
+
+```bash
+git clone https://github.com/slavashootit/shepit.git
+cd shepit
+./build.sh
+open "/Applications/Шепіт.app"
+```
+
+The binary is compiled directly with `swiftc`, has no third-party Swift dependencies and weighs ~1.5 MB.
+
+---
+
+## License
+
+[MIT License](LICENSE)
