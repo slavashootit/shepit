@@ -2,7 +2,7 @@
 
 Нативний голосовий диктант для **macOS на Apple Silicon** (`M1`–`M4`). Натискаєте правий `Option (⌥)`, говорите живою мовою — за чверть секунди текст уже вставлено в активне поле чату, редактора чи нотаток.
 
-**[Сторінка проєкту та жива демонстрація →](https://slavashootit.github.io/shepit/)** · **[Завантажити `.dmg` (Apple Silicon) →](https://github.com/slavashootit/shepit/releases/latest)**
+**[Сторінка проєкту та жива демонстрація →](https://slavashootit.github.io/shepit/)** · **[Завантажити `.dmg` (Apple Silicon) →](https://github.com/slavashootit/shepit/releases/latest)** · [English](README.en.md)
 
 ---
 
