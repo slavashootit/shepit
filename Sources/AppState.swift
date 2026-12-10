@@ -1176,6 +1176,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     // MARK: - History & Audio Playback
 
+    private static let historyLimit = 3000
+
     func reloadHistory() {
         let pendingID = uiPendingDeleteItem?.id
         if AppState.snapshotMode, !AppState.snapshotSamples.isEmpty {
@@ -1189,7 +1191,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             }
             return
         }
-        historyItems = storage.fetchHistory(search: historySearch).filter { $0.id != pendingID }
+        // Heavy days run to 150 phrases: 250 records were only about three days of them
+        historyItems = storage.fetchHistory(search: historySearch, limit: Self.historyLimit).filter { $0.id != pendingID }
     }
 
     func reloadStats() {

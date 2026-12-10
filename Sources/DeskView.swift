@@ -44,8 +44,14 @@ struct DeskView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if app.selectedSection != .history { rail }
-            if app.selectedSection == .history { historySheet } else { sheet }
+            if app.selectedSection == .history {
+                historySheet
+            } else {
+                // Worked out once per redraw and handed down: regrouping on every row froze the tabs
+                let board = makeBoard()
+                rail(board)
+                sheet(board)
+            }
         }
         .background(desk.bg)
         .onChange(of: app.historySearch) { _, _ in app.deskDayKey = "" }
@@ -72,11 +78,11 @@ struct DeskView: View {
 
     // MARK: Rail
 
-    private var rail: some View {
+    private func rail(_ board: Board) -> some View {
         ScrollView {
             VStack(spacing: 4) {
-                ForEach(days) { day in
-                    let on = day.key == activeKey
+                ForEach(board.days) { day in
+                    let on = day.key == board.activeKey
                     Button {
                         app.deskDayKey = day.key
                         app.deskFocusID = ""
@@ -116,14 +122,14 @@ struct DeskView: View {
 
     // MARK: Sheet
 
-    private var sheet: some View {
+    private func sheet(_ board: Board) -> some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 0) {
             homeHeader
             if let note = permissionNote {
                 permissionLine(note)
             }
-            if let item = featured {
+            if let item = board.featured {
                 Text(timeFormatter.string(from: item.timestamp))
                     .font(.system(size: 13))
                     .foregroundColor(desk.muted)
@@ -151,7 +157,7 @@ struct DeskView: View {
             } else {
                 emptySheet
             }
-            earlierLines
+            earlierLines(board.earlier)
                 .padding(.top, 20)
         }
         .padding(.horizontal, 40)
@@ -275,8 +281,8 @@ struct DeskView: View {
         .frame(maxWidth: 560, alignment: .leading)
     }
 
-    private var earlierLines: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func earlierLines(_ earlier: [RecordingItem]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 8) {
             if !earlier.isEmpty {
                 Rectangle().fill(desk.line).frame(height: 1).padding(.bottom, 6)
                 ForEach(earlier) { item in
@@ -381,35 +387,41 @@ struct DeskView: View {
         var id: String { key }
     }
 
-    private var days: [DayGroup] {
-        let grouped = Dictionary(grouping: app.historyItems) { dayKeyFormatter.string(from: $0.timestamp) }
-        var list = grouped.map { key, items in
-            DayGroup(key: key, start: dayKeyFormatter.date(from: key) ?? Date(), items: items.sorted { $0.timestamp > $1.timestamp })
-        }.sorted { $0.start > $1.start }
-        let todayKey = dayKeyFormatter.string(from: Date())
-        if app.historySearch.isEmpty, list.first?.key != todayKey {
-            let start = Calendar.current.startOfDay(for: Date())
-            list.insert(DayGroup(key: todayKey, start: start, items: []), at: 0)
+    private struct Board {
+        let days: [DayGroup]
+        let activeKey: String
+        let featured: RecordingItem?
+        let earlier: [RecordingItem]
+    }
+
+    /// The rail covers two weeks; older phrases are in History. A search looks through everything.
+    private static let railDays = 14
+
+    private func makeBoard() -> Board {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var items = app.historyItems
+        if app.historySearch.isEmpty,
+           let cutoff = calendar.date(byAdding: .day, value: -(Self.railDays - 1), to: today) {
+            items = items.filter { $0.timestamp >= cutoff }
         }
-        return list
-    }
-
-    private var activeKey: String {
-        if days.contains(where: { $0.key == app.deskDayKey }) { return app.deskDayKey }
-        return days.first?.key ?? ""
-    }
-
-    private var activeItems: [RecordingItem] {
-        days.first { $0.key == activeKey }?.items ?? []
-    }
-
-    private var featured: RecordingItem? {
-        if let focused = activeItems.first(where: { $0.id == app.deskFocusID }) { return focused }
-        return activeItems.first
-    }
-
-    private var earlier: [RecordingItem] {
-        activeItems.filter { $0.id != featured?.id }
+        var days = Dictionary(grouping: items) { calendar.startOfDay(for: $0.timestamp) }
+            .map { start, group in
+                DayGroup(key: dayKeyFormatter.string(from: start), start: start, items: group.sorted { $0.timestamp > $1.timestamp })
+            }
+            .sorted { $0.start > $1.start }
+        if app.historySearch.isEmpty, days.first?.start != today {
+            days.insert(DayGroup(key: dayKeyFormatter.string(from: today), start: today, items: []), at: 0)
+        }
+        let active = days.first { $0.key == app.deskDayKey } ?? days.first
+        let dayItems = active?.items ?? []
+        let featured = dayItems.first { $0.id == app.deskFocusID } ?? dayItems.first
+        return Board(
+            days: days,
+            activeKey: active?.key ?? "",
+            featured: featured,
+            earlier: dayItems.filter { $0.id != featured?.id }
+        )
     }
 
     private var permissionNote: String? {
