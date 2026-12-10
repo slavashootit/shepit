@@ -1,5 +1,5 @@
 (() => {
-  const SAMPLES = {
+  const UK_SAMPLES = {
     raw: [
       {
         app: 'Telegram, повідомлення',
@@ -40,11 +40,90 @@
     ]
   };
 
-  // Offline demo: what the real app inserts when the network is gone — the local text, never the AI version
-  const OFFLINE_RAW = {
-    clean: 'Ну слухай давай мабуть перенесемо дзвінок не на вівторок а на середу об одинадцятій',
-    en: 'Привіт команді я щойно оновив прототип у фігмі подивіться будь ласка'
+  const EN_SAMPLES = {
+    raw: [
+      {
+        app: 'Telegram, message',
+        latency: 'Pasted in 240 ms (Parakeet v3)',
+        speed: 'Speed: 142 wpm',
+        saved: '3.5× faster than typing',
+        live: 'Hi please send the final edit to Telegram and a GitHub link…',
+        final: 'Hi! Please send the final edit to Telegram and a GitHub link by five.'
+      },
+      {
+        app: 'Notes, project ideas',
+        latency: 'Pasted in 215 ms (Parakeet v3)',
+        speed: 'Speed: 156 wpm',
+        saved: '18 seconds saved on one phrase',
+        live: 'Write down a short release plan first we check the sound on AirPods…',
+        final: 'Write down a short release plan: first we check the sound on AirPods, then we build the disk image and publish it on GitHub.'
+      }
+    ],
+    clean: [
+      {
+        app: 'Mail, work email',
+        latency: 'Processed in 490 ms (Clean thought)',
+        speed: 'Filler words and slips removed',
+        saved: 'Ready to send',
+        live: 'Um so let us maybe move the call not Tuesday but Wednesday at eleven…',
+        final: 'Let us move our call to Wednesday at 11:00, so we have time to agree on all the layout details.'
+      }
+    ],
+    en: [
+      {
+        app: 'Slack, #product-design',
+        latency: 'Translated UA to EN: 520 ms',
+        speed: 'You speak Ukrainian, it types English',
+        saved: 'Natural business English',
+        live: 'Привіт команді я щойно оновив прототип у фігмі подивіться будь ласка…',
+        final: 'Hey team, I just updated the Figma prototype. Please take a look before our afternoon sync.'
+      }
+    ]
   };
+
+  const UI = {
+    uk: {
+      samples: UK_SAMPLES,
+      offlineRaw: {
+        clean: 'Ну слухай давай мабуть перенесемо дзвінок не на вівторок а на середу об одинадцятій',
+        en: 'Привіт команді я щойно оновив прототип у фігмі подивіться будь ласка'
+      },
+      listening: T.listening,
+      recording: T.recording,
+      idle: '⌥ Тримати Option',
+      offlineLatency: 'Вставка: 240 мс (Parakeet v3, офлайн)',
+      noCheck: 'Вставлено без онлайн-перевірки',
+      localOnly: 'Parakeet v3, офлайн',
+      later: 'ШІ-обробку доробить, коли з’явиться мережа',
+      marked: 'В історії позначка «офлайн»',
+      noAI: 'Вставлено без ШІ-обробки',
+      done: '✓ Вставлено',
+      copied: 'Скопійовано'
+    },
+    en: {
+      samples: EN_SAMPLES,
+      offlineRaw: {
+        clean: 'Um so let us maybe move the call not Tuesday but Wednesday at eleven',
+        en: 'Привіт команді я щойно оновив прототип у фігмі подивіться будь ласка'
+      },
+      listening: 'Listening… Release to paste',
+      recording: 'Recording (16 kHz)…',
+      idle: '⌥ Hold Option',
+      offlineLatency: 'Pasted in 240 ms (Parakeet v3, offline)',
+      noCheck: 'Pasted without the online check',
+      localOnly: 'Parakeet v3, offline',
+      later: 'AI processing will run once you are back online',
+      marked: 'Marked “offline” in History',
+      noAI: 'Pasted without AI processing',
+      done: '✓ Pasted',
+      copied: 'Copied'
+    }
+  };
+
+  const T = UI[document.documentElement.lang] || UI.uk;
+  const SAMPLES = T.samples;
+  // Offline demo: what the real app inserts when the network is gone — the local text, never the AI version
+  const OFFLINE_RAW = T.offlineRaw;
 
   let currentMode = 'raw';
   let offline = false;
@@ -128,8 +207,8 @@
     startTs = performance.now();
     hudBar.dataset.recording = 'true';
     pttBtn.dataset.active = 'true';
-    pttBtn.querySelector('span').textContent = 'Слухаю… Відпусти для вставки';
-    demoLatency.textContent = 'Запис голосу (16 кГц)…';
+    pttBtn.querySelector('span').textContent = T.listening;
+    demoLatency.textContent = T.recording;
     rafId = requestAnimationFrame(animateRecording);
   }
 
@@ -139,7 +218,7 @@
     if (rafId) cancelAnimationFrame(rafId);
     hudBar.dataset.recording = 'false';
     pttBtn.dataset.active = 'false';
-    pttBtn.querySelector('span').textContent = '⌥ Тримати Option';
+    pttBtn.querySelector('span').textContent = T.idle;
     timerEl.textContent = '0:00.0';
     hudBar.style.setProperty('--level', '0');
     resetBars();
@@ -148,17 +227,17 @@
     applySample(sample);
     if (offline) {
       if (currentMode === 'raw') {
-        demoLatency.textContent = 'Вставка: 240 мс (Parakeet v3, офлайн)';
-        showNote('Вставлено без онлайн-перевірки', 'neutral');
+        demoLatency.textContent = T.offlineLatency;
+        showNote(T.noCheck, 'neutral');
       } else {
         demoText.textContent = OFFLINE_RAW[currentMode] || sample.final;
-        demoLatency.textContent = 'Parakeet v3, офлайн';
-        demoSpeed.textContent = 'ШІ-обробку доробить, коли з’явиться мережа';
-        demoSaved.textContent = 'В історії позначка «офлайн»';
-        showNote('Вставлено без ШІ-обробки', 'neutral');
+        demoLatency.textContent = T.localOnly;
+        demoSpeed.textContent = T.later;
+        demoSaved.textContent = T.marked;
+        showNote(T.noAI, 'neutral');
       }
     } else {
-      showNote('✓ Вставлено', 'done');
+      showNote(T.done, 'done');
     }
     sampleIdx += 1;
   }
@@ -230,7 +309,7 @@
       try {
         await navigator.clipboard.writeText(codeEl.textContent.trim());
         const prev = btn.textContent;
-        btn.textContent = 'Скопійовано';
+        btn.textContent = T.copied;
         setTimeout(() => {
           btn.textContent = prev;
         }, 1600);

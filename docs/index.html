@@ -4,20 +4,22 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Шепіт: нативний голосовий диктант для macOS на Apple Silicon</title>
-  <meta name="description" content="Затискаєш правий Option, говориш живою мовою: за чверть секунди чистий текст уже вставлено в будь-яке вікно. Працює й без інтернету: Parakeet v3 на Apple GPU, підстраховка брендів через Groq за бажанням." />
+  <meta name="description" content="Затискаєш правий Option, говориш живою мовою: за чверть секунди чистий текст уже вставлено в будь-яке вікно. Працює й без інтернету: Parakeet v3 на Apple GPU, хмарна перевірка брендів і ШІ-режими за бажанням." />
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://slavashootit.github.io/shepit/" />
   <meta property="og:title" content="Шепіт: голосовий диктант для macOS (Apple Silicon)" />
-  <meta property="og:description" content="Затискаєш правий Option, говориш: за чверть секунди чистий текст у чаті чи редакторі. Працює офлайн на Apple GPU без підписок." />
-  <meta property="og:image" content="https://slavashootit.github.io/shepit/assets/og-card.png?v=1.1" />
+  <meta property="og:description" content="Затискаєш правий Option, говориш: за чверть секунди чистий текст у чаті чи редакторі. Розпізнає офлайн на Apple GPU, без підписок." />
+  <meta property="og:image" content="https://slavashootit.github.io/shepit/assets/og-card.png?v=1.2" />
   <meta name="twitter:card" content="summary_large_image" />
 
-  <link rel="icon" type="image/png" href="assets/favicon.png?v=1.1" />
+  <link rel="alternate" hreflang="uk" href="https://slavashootit.github.io/shepit/" />
+  <link rel="alternate" hreflang="en" href="https://slavashootit.github.io/shepit/en/" />
+  <link rel="icon" type="image/png" href="assets/favicon.png?v=1.2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Onest:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=1.1" />
+  <link rel="stylesheet" href="styles.css?v=1.2" />
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти до основного вмісту</a>
@@ -26,9 +28,9 @@
     <div class="wrap">
       <nav class="nav-bar" aria-label="Основна навігація">
         <a class="brand" href="#">
-          <img src="assets/icon.png?v=1.1" alt="" width="28" height="28" />
+          <img src="assets/icon.png?v=1.2" alt="" width="28" height="28" />
           <span>Шепіт</span>
-          <span class="brand-meta">v1.1 для macOS</span>
+          <span class="brand-meta">v1.2 для macOS</span>
         </a>
 
         <div class="nav-links">
@@ -37,11 +39,13 @@
           <a href="#engine">Движок</a>
           <a href="#interface">Інтерфейс</a>
           <a href="#install">Встановлення</a>
+          <a href="#plans">Плани</a>
         </div>
 
         <div class="nav-actions">
+          <a class="lang-switch" href="en/" lang="en" hreflang="en" aria-label="English version"><span aria-current="true">UA</span><span>EN</span></a>
           <a class="btn-primary btn-nav" href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">
-            Завантажити .dmg
+            <span class="btn-long">Завантажити </span>.dmg
           </a>
         </div>
       </nav>
@@ -52,7 +56,7 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="release-pill">Версія 1.1 · macOS 14+ на M1, M2, M3, M4</p>
+          <p class="release-pill">Версія 1.2 · macOS 14+ на M1, M2, M3, M4</p>
 
           <h1>Говори замість набирати. Миттєво й офлайн.</h1>
 
@@ -80,7 +84,7 @@
 
         <div class="stage-card" aria-label="Інтерактивна демонстрація Шепіт">
           <div class="stage-top">
-            <span class="stage-app-badge">Жива проба диктування</span>
+            <span class="stage-app-badge">Приклад диктування</span>
             <div class="mode-pills" role="tablist" aria-label="Режими диктування">
               <button type="button" class="mode-pill" role="tab" aria-selected="true" data-demo-mode="raw">Голос у текст</button>
               <button type="button" class="mode-pill" role="tab" aria-selected="false" data-demo-mode="clean">Чиста думка</button>
@@ -122,7 +126,7 @@
           </div>
 
           <div class="stage-foot">
-            <p class="stage-hint">Спробуй прямо зараз: затисни кнопку вище або клавішу <strong>Option (Alt)</strong> на клавіатурі.</p>
+            <p class="stage-hint">Це імітація, мікрофон не вмикається. Затисни кнопку вище або клавішу <strong>Option (Alt)</strong>.</p>
             <button type="button" class="net-toggle" id="net-toggle" aria-pressed="false">
               <span class="net-dot" aria-hidden="true"></span><span>Без інтернету</span>
             </button>
@@ -143,12 +147,12 @@
             <span class="ledger-label">Українська, англійська та англомовні бренди в одній фразі</span>
           </div>
           <div class="ledger-item">
-            <span class="ledger-value">3,5 МБ</span>
-            <span class="ledger-label">Чистий нативний бінарник Swift та AppKit без оболонки Electron</span>
+            <span class="ledger-value">2,3 МБ</span>
+            <span class="ledger-label">Образ .dmg без моделі: Swift та AppKit, без оболонки Electron</span>
           </div>
           <div class="ledger-item">
             <span class="ledger-value">0 ₴</span>
-            <span class="ledger-label">Без підписок і хмарних лімітів: модель живе на твоєму Маці</span>
+            <span class="ledger-label">Локальне розпізнавання без підписок і лімітів: модель живе на твоєму Маці</span>
           </div>
         </div>
       </div>
@@ -157,7 +161,7 @@
     <section class="section" id="new">
       <div class="wrap">
         <div class="section-head">
-          <p class="release-pill">Нове у версії 1.1</p>
+          <p class="release-pill">Нове у версіях 1.1 і 1.2</p>
           <h2>Інтернет пропав, а текст усе одно на місці</h2>
           <p class="section-sub">
             Раніше на слабкому Wi&#8209;Fi «Шепіт» міг понад 20&nbsp;секунд чекати відповіді хмари і зрештою показати помилку замість тексту. Тепер Parakeet вставляє те, що розпізнав, а мережа отримує кілька секунд, не більше.
@@ -193,6 +197,18 @@
 
         <div class="news-grid">
           <article class="news-item">
+            <h3>Оновлюється з вікна</h3>
+            <p>Починаючи з 1.2.0, «Шепіт» сам перевіряє релізи на GitHub. Коли виходить нова версія, з'являється кнопка «Оновити», а налаштування та історія лишаються.</p>
+          </article>
+          <article class="news-item">
+            <h3>Зниклу модель видно</h3>
+            <p>Якщо хмарний сервіс перестав приймати модель, на яку спирається «Шепіт», у вікні з'явиться попередження. ШІ-режими не ламаються мовчки.</p>
+          </article>
+          <article class="news-item">
+            <h3>ШІ не відповідає замість тебе</h3>
+            <p>З 1.1.1 продиктоване питання чи прохання обробляється як текст. Якщо в режимі «Чиста думка» модель усе ж напише свою відповідь, вставиться твій оригінал.</p>
+          </article>
+          <article class="news-item">
             <h3>Нова пігулка</h3>
             <p>З'являється плавно, перетікає із запису в розпізнавання, світиться в такт голосу і сіріє, коли мережі нема. Після вставки коротка галочка, після Esc напис «Скасовано». На помилку можна натиснути: відкриється цей запис в історії.</p>
           </article>
@@ -225,7 +241,7 @@
         <div class="section-head">
           <h2>Створений, щоб не ламатися посеред робочого дня</h2>
           <p class="section-sub">
-            Більшість голосових утиліт «глухнуть» після сну ноутбука або втрачають гарячу клавішу при зміні навушників. У «Шепоті» кожен вузол спроєктовано проти цих збоїв.
+            Сон ноутбука, інші навушники, вимкнене системою перехоплення клавіш: на кожен із цих випадків у «Шепоті» є запобіжник.
           </p>
         </div>
 
@@ -237,9 +253,9 @@
                 <span class="mac-key-word">option</span>
               </div>
               <div>
-                <h3>Одна клавіша і два природні жести</h3>
+                <h3>Одна клавіша і два жести</h3>
                 <p class="keycap-desc">
-                  Правий Option не заважає стандартним комбінаціям macOS і миттєво скасовується, якщо натиснути його разом з іншою літерою.
+                  Якщо правий Option натиснуто заради комбінації з літерою, запис тихо скасовується. Клавіші можна змінити в налаштуваннях.
                 </p>
               </div>
             </div>
@@ -280,9 +296,9 @@
             </article>
 
             <article class="eng-card">
-              <h3>Автопауза музики й нульове перехоплення фокусу</h3>
+              <h3>Пауза для музики, курсор на місці</h3>
               <p>
-                Плаваючий індикатор працює на рівні панелі NSPanel без активації вікна: курсор ніколи не злітає з поточного поля вводу, а музика чи відео ставляться на паузу лише на час репліки.
+                Плаваючий індикатор працює на рівні панелі NSPanel без активації вікна: тож курсор лишається в полі вводу. На час репліки «Шепіт» ставить музику на паузу або вимикає звук, як обереш.
               </p>
             </article>
           </div>
@@ -293,9 +309,9 @@
     <section class="section" id="engine">
       <div class="wrap">
         <div class="section-head">
-          <h2>Гібрид локальної швидкості та хмарної ерудиції</h2>
+          <h2>Спершу твій Mac, хмара за бажанням</h2>
           <p class="section-sub">
-            Повсякденні речення розпізнаються за чверть секунди прямо на твоєму чипі Apple Silicon, а складні англомовні назви за бажанням підстраховує хмарна модель.
+            Повсякденні речення розпізнаються за чверть секунди прямо на твоєму чипі Apple Silicon, а складні англомовні назви за бажанням перевіряє хмарна модель.
           </p>
         </div>
 
@@ -303,7 +319,7 @@
           <div class="engine-node">
             <h3>NVIDIA Parakeet TDT 0.6B v3 (Apple MLX)</h3>
             <p>
-              Мультимовна модель постійно тримається гарячою в об'єднаній пам'яті Apple GPU. Миттєво транскрибує українську та англійську мови без передачі голосу в мережу, прибирає тишу на краях і фільтрує фонові шуми.
+              Мультимовна модель тримається в пам'яті напоготові. Розпізнає українську, англійську та інші мови без мережі, обрізає тишу на краях і вирівнює гучність.
             </p>
             <div class="engine-specs num">
               <span class="node-badge">100% Офлайн</span>
@@ -320,15 +336,33 @@
           </div>
 
           <div class="engine-node">
-            <h3>Groq Whisper Large v3 та Qwen 3.8</h3>
+            <h3>Хмарна перевірка: Groq Whisper Large v3</h3>
             <p>
-              Якщо підключити безкоштовний ключ Groq у налаштуваннях, гібридний алгоритм звіряє лише ті короткі фрази чи фрагменти, де локальна модель засумнівалась у написанні іноземного терміна. Без інтернету миттєво лишається локальний Parakeet.
+              Працює, коли в налаштуваннях є безкоштовний ключ Groq. Якщо локальна модель засумнівалась у слові чи почула іноземну назву, коротку репліку (до 20 секунд) перевіряють цілою, з довшої надсилають лише сумнівні фрагменти. Без інтернету лишається текст Parakeet.
             </p>
             <div class="engine-specs num">
               <span class="node-badge node-badge-neutral">За бажанням</span>
               <span>Бренди: GitHub, Figma, Notion</span>
             </div>
           </div>
+        </div>
+
+        <div class="data-block">
+          <h3>Куди йдуть голос і текст</h3>
+          <dl class="data-list">
+            <div>
+              <dt>Без ключів</dt>
+              <dd>Голос і текст не залишають Мак. Мережа потрібна, щоб один раз завантажити середовище й модель та перевіряти оновлення на GitHub.</dd>
+            </div>
+            <div>
+              <dt>Перевірка слів</dt>
+              <dd>З ключем Groq у типовому гібридному рушії аудіо (уся коротка репліка або фрагменти довшої) і слова з твого словника йдуть на сервери Groq.</dd>
+            </div>
+            <div>
+              <dt>ШІ-режими</dt>
+              <dd>Текст обробляє Groq або, з ключем Gemini, Google. Разом із ним ідуть назва активної програми та виділений текст або до 600 останніх символів поля. Контекст вимикається в налаштуваннях.</dd>
+            </div>
+          </dl>
         </div>
       </div>
     </section>
@@ -338,7 +372,7 @@
         <div class="section-head">
           <h2>Усе необхідне всередині одного лаконічного вікна</h2>
           <p class="section-sub">
-            Сім продуманих вкладок українською мовою: від чесної статистики зекономленого часу до власного словника та історії записів із аудіоплеєром.
+            Сім вкладок українською: статистика, режими, словник, налаштування, звук, моделі та історія з аудіоплеєром. Є світла й темна теми, вибір мікрофона, чотири варіанти індикатора запису та запуск разом із системою.
           </p>
         </div>
 
@@ -354,7 +388,7 @@
             <div>
               <h3>Наочна швидкість диктування та збережений час</h3>
               <p class="tour-lead">
-                Програма рахує середній темп мовлення у словах за хвилину, порівнює його з твоєю швидкістю набору на клавіатурі й показує активність по кожному застосунку. Якщо на Маці раніше стояв інший диктант, історія підтягнеться автоматично.
+                Програма рахує середній темп мовлення у словах за хвилину, порівнює його з твоєю швидкістю набору на клавіатурі й показує активність по кожному застосунку. Якщо раніше був Superwhisper, його історія підтягнеться автоматично.
               </p>
             </div>
             <div class="mock-stats-row">
@@ -379,9 +413,9 @@
 
           <div class="tour-pane" id="pane-modes" role="tabpanel" hidden>
             <div>
-              <h3>Шість готових режимів і автоувімкнення під конкретні програми</h3>
+              <h3>Шість готових режимів і свої власні</h3>
               <p class="tour-lead">
-                Прив'яжи потрібний режим до робочого месенджера, пошти чи редактора коду: «Шепіт» сам увімкне його, щойно ти почнеш говорити в цьому вікні.
+                Перемикай режими комбінацією ⌥⇧K або додай свій із власною інструкцією для ШІ. ШІ-режимам потрібен інтернет і ключ Groq або Gemini.
               </p>
             </div>
             <div class="mock-list">
@@ -420,7 +454,7 @@
             <div>
               <h3>Власний словник імен, термінів і миттєвих автозамін</h3>
               <p class="tour-lead">
-                Додай специфічні назви проєктів або імена колег: вони передаються як підказки розпізнавачу, а правила автозаміни виправляють розмовні варіанти за частку мілісекунди.
+                Додай назви проєктів та імена колег: вони стають підказками для хмарної перевірки, а правила автозаміни виправляють розмовні варіанти й без інтернету. Є й голосові команди: «новий абзац», «знак питання», «новий пункт».
               </p>
             </div>
             <div class="chip-cloud">
@@ -439,16 +473,16 @@
             <div>
               <h3>Жоден запис не загубиться та розпізнавання будь-яких аудіо і відео</h3>
               <p class="tour-lead">
-                Усі диктування стискаються в економний формат M4A у локальній базі. Будь-яку репліку можна прослухати, скопіювати в один клік або перетягнути у вікно голосове повідомлення чи відеофайл для повної розшифровки.
+                Історія зберігається на Маці, аудіо стискається в M4A (типово на тиждень, термін можна змінити). Репліку можна прослухати чи скопіювати, а всю історію експортувати в Markdown, TXT або SRT.
               </p>
             </div>
             <div class="mock-list">
               <div class="mock-row">
                 <div>
                   <strong>Перетягніть сюди .mp3, .m4a, .wav або .mp4</strong>
-                  <p>Повна локальна транскрибація довгих інтерв'ю та голосових без сторонніх сервісів</p>
+                  <p>Розшифровка інтерв'ю та голосових на Маці. З ключем сумнівні фрагменти перевіряються онлайн</p>
                 </div>
-                <span class="node-badge">Офлайн</span>
+                <span class="node-badge">Працює офлайн</span>
               </div>
               <div class="mock-row">
                 <div>
@@ -476,7 +510,7 @@
           <div class="install-card">
             <h3>Через Термінал в один рядок (рекомендовано)</h3>
             <p>
-              Скопіюй команду, встав у стандартний застосунок «Термінал» на Маці та натисни Enter. Скрипт завантажить свіжий реліз з GitHub у теку Applications без вікон Gatekeeper і одразу відкриє «Шепіт».
+              Скопіюй команду, встав у стандартний застосунок «Термінал» на Маці та натисни Enter. Скрипт завантажить свіжий реліз з GitHub у теку Applications без вікон Gatekeeper і одразу відкриє «Шепіт». Далі нові версії ставляться кнопкою в самій програмі.
             </p>
             <div class="install-strip install-strip-full">
               <code class="install-cmd" id="footer-cmd">curl -fsSL https://slavashootit.github.io/shepit/install.sh | zsh</code>
@@ -487,7 +521,7 @@
           <div class="install-card">
             <h3>Класичний образ диска .dmg</h3>
             <p>
-              Відкрий образ диска та перетягни іконку «Шепіт» у Applications. Під час першого відкриття натисни на програму правою кнопкою миші, вибери «Відкрити» та підтвердь запуск.
+              Відкрий образ диска та перетягни іконку «Шепіт» у Applications. Якщо macOS не пустить програму, на macOS 15 і новіших відкрий «Системні параметри», «Приватність і безпека» та натисни «Усе одно відкрити». На macOS 14 досить правої кнопки миші та «Відкрити».
             </p>
             <div class="install-card-actions">
               <a class="btn-primary" href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">
@@ -519,12 +553,35 @@
         </div>
       </div>
     </section>
+
+    <section class="section" id="plans">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Плани</h2>
+          <p class="section-sub">Цього в програмі ще немає. Це напрямки на майбутнє без дат і обіцянок.</p>
+        </div>
+        <div class="news-grid plans-grid">
+          <article class="news-item">
+            <h3>Режим під кожну програму</h3>
+            <p>Налаштування, де можна обрати, який режим вмикати в месенджері, пошті чи редакторі коду.</p>
+          </article>
+          <article class="news-item">
+            <h3>Інтерфейс англійською</h3>
+            <p>Перемикач мови для вікон, меню та підказок програми.</p>
+          </article>
+          <article class="news-item">
+            <h3>ШІ-режими без хмари</h3>
+            <p>Перевірити, чи можна обробляти текст прямо на Маці достатньо швидко та якісно.</p>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="footer-meta">
-        <img src="assets/icon.png?v=1.1" alt="" width="28" height="28" />
+        <img src="assets/icon.png?v=1.2" alt="" width="28" height="28" />
         <span>Шепіт для macOS 14+ на Apple Silicon (M1, M2, M3, M4), ліцензія MIT</span>
       </div>
 
@@ -536,6 +593,6 @@
     </div>
   </footer>
 
-  <script src="app.js?v=1.1"></script>
+  <script src="app.js?v=1.2"></script>
 </body>
 </html>

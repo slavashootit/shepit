@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shepit: native voice dictation for macOS on Apple Silicon</title>
+  <meta name="description" content="Hold the right Option key and speak: about a quarter of a second later the text is in whatever window you are using. Works offline with Parakeet v3 on the Apple GPU; cloud brand checking and AI modes are optional. The app interface is in Ukrainian." />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://slavashootit.github.io/shepit/en/" />
+  <meta property="og:title" content="Shepit: voice dictation for macOS (Apple Silicon)" />
+  <meta property="og:description" content="Hold the right Option key, speak, and the text lands in your chat or editor. Offline recognition on the Apple GPU, no subscription." />
+  <meta property="og:image" content="https://slavashootit.github.io/shepit/assets/og-card.png?v=1.2" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="alternate" hreflang="uk" href="https://slavashootit.github.io/shepit/" />
+  <link rel="alternate" hreflang="en" href="https://slavashootit.github.io/shepit/en/" />
+  <link rel="icon" type="image/png" href="../assets/favicon.png?v=1.2" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Onest:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=1.2" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <nav class="nav-bar" aria-label="Main navigation">
+        <a class="brand" href="#">
+          <img src="../assets/icon.png?v=1.2" alt="" width="28" height="28" />
+          <span>Shepit</span>
+          <span class="brand-meta">v1.2 for macOS</span>
+        </a>
+
+        <div class="nav-links">
+          <a href="#new">What’s new</a>
+          <a href="#reliability">Reliability</a>
+          <a href="#engine">Engine</a>
+          <a href="#interface">Interface</a>
+          <a href="#install">Install</a>
+          <a href="#plans">Plans</a>
+        </div>
+
+        <div class="nav-actions">
+          <a class="lang-switch" href="../" lang="uk" hreflang="uk" aria-label="Українська версія"><span>UA</span><span aria-current="true">EN</span></a>
+          <a class="btn-primary btn-nav" href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">
+            <span class="btn-long">Download </span>.dmg
+          </a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="release-pill">Version 1.2 · macOS 14+ on M1, M2, M3, M4</p>
+
+          <h1>Speak instead of typing. Instantly, offline.</h1>
+
+          <p class="hero-lead">
+            Native voice dictation for Mac: hold the right Option key, say what you mean, and about a quarter of a second later clean text is pasted into your chat, notes or editor. The app interface is in Ukrainian; recognition covers 25 languages, English included.
+          </p>
+
+          <div class="hero-cta-row">
+            <a class="btn-primary" href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 3v9.5m0 0 3.5-3.5M10 12.5 6.5 9M4 16.5h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Download .dmg</span>
+            </a>
+            <a class="btn-quiet" href="https://github.com/slavashootit/shepit" target="_blank" rel="noopener">
+              <span>Source code on GitHub</span>
+            </a>
+          </div>
+
+          <div class="install-strip" aria-label="One-line install in Terminal">
+            <code class="install-cmd" id="hero-cmd">curl -fsSL https://slavashootit.github.io/shepit/install.sh | zsh</code>
+            <button type="button" class="copy-btn" data-copy="hero-cmd">Copy</button>
+          </div>
+        </div>
+
+        <div class="stage-card" aria-label="Interactive Shepit demo">
+          <div class="stage-top">
+            <span class="stage-app-badge">Dictation example</span>
+            <div class="mode-pills" role="tablist" aria-label="Dictation modes">
+              <button type="button" class="mode-pill" role="tab" aria-selected="true" data-demo-mode="raw">Voice to text</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-demo-mode="clean">Clean thought</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-demo-mode="en">Translate to EN</button>
+            </div>
+          </div>
+
+          <div class="editor-surface">
+            <div class="editor-meta">
+              <span id="demo-app-name">Telegram, message</span>
+              <span class="num" id="demo-latency">Pasted in 240 ms (Parakeet v3)</span>
+            </div>
+
+            <div class="editor-output" aria-live="polite">
+              <span id="demo-text">Hi! Please send the final edit to Telegram and a GitHub link by five.</span><span class="editor-cursor" aria-hidden="true"></span>
+            </div>
+
+            <div class="editor-stats num">
+              <span id="demo-speed">Speed: 142 wpm</span>
+              <span id="demo-saved">3.5× faster than typing</span>
+            </div>
+          </div>
+
+          <div class="hud-bar" id="hud-bar" data-recording="false" data-state="idle">
+            <div class="hud-note" id="hud-note" aria-live="polite"></div>
+            <div class="hud-left">
+              <span class="rec-indicator" aria-hidden="true"></span>
+              <div class="waveform" id="waveform" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <span class="hud-timer num" id="hud-timer">0:00.0</span>
+            </div>
+
+            <button type="button" class="ptt-trigger" id="ptt-btn">
+              <span>⌥ Hold Option</span>
+            </button>
+          </div>
+
+          <div class="stage-foot">
+            <p class="stage-hint">This is a simulation; your microphone stays off. Hold the button above or the <strong>Option (Alt)</strong> key.</p>
+            <button type="button" class="net-toggle" id="net-toggle" aria-pressed="false">
+              <span class="net-dot" aria-hidden="true"></span><span>No internet</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ledger-section" aria-label="Key figures">
+      <div class="wrap">
+        <div class="ledger-grid">
+          <div class="ledger-item">
+            <span class="ledger-value">0.25 s</span>
+            <span class="ledger-label">Typical local recognition time for a phrase on the Apple GPU</span>
+          </div>
+          <div class="ledger-item">
+            <span class="ledger-value">25 languages</span>
+            <span class="ledger-label">Ukrainian, English and English brand names in one sentence</span>
+          </div>
+          <div class="ledger-item">
+            <span class="ledger-value">2.3 MB</span>
+            <span class="ledger-label">The .dmg without the model: Swift and AppKit, no Electron</span>
+          </div>
+          <div class="ledger-item">
+            <span class="ledger-value">$0</span>
+            <span class="ledger-label">Local recognition with no subscription or limits: the model lives on your Mac</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="new">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="release-pill">New in versions 1.1 and 1.2</p>
+          <h2>The internet drops, your text still arrives</h2>
+          <p class="section-sub">
+            On weak Wi&#8209;Fi, Shepit used to wait more than 20&nbsp;seconds for the cloud and then show an error instead of text. Now Parakeet pastes what it heard, and the network gets a few seconds at most.
+          </p>
+        </div>
+
+        <div class="news-lead">
+          <div class="news-lead-copy">
+            <h3>Offline means no waiting</h3>
+            <p>
+              Shepit sees there is no connection and does not even try the cloud. On bad Wi&#8209;Fi the online check gets 3&nbsp;seconds and AI processing gets 5, then the Parakeet text is pasted.
+            </p>
+            <h3>You can see what was skipped</h3>
+            <p>
+              If the check or the AI step did not happen, the recording pill says so and the History entry is marked “offline”. When the connection returns, Shepit finishes it on its own and pastes nothing a second time.
+            </p>
+          </div>
+          <div class="news-lead-visual" aria-hidden="true">
+            <div class="mini-pill mini-pill-rec">
+              <span class="mini-dot mini-dot-off"></span>
+              <span class="mini-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="num">0:07</span>
+              <span class="mini-wifi">no network</span>
+            </div>
+            <div class="mini-pill mini-pill-note">Pasted without the online check</div>
+            <div class="mini-history">
+              <span>09:52 · Telegram · 18 words</span>
+              <span class="node-badge node-badge-neutral">offline</span>
+              <span class="mini-action">Check online</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="news-grid">
+          <article class="news-item">
+            <h3>Updates from inside the app</h3>
+            <p>Starting with 1.2.0, Shepit checks GitHub releases itself. When a new version is out, an update button appears, and your settings and history stay.</p>
+          </article>
+          <article class="news-item">
+            <h3>Retired models are visible</h3>
+            <p>If a cloud service stops accepting a model Shepit relies on, a warning appears in the window. AI modes no longer fail silently.</p>
+          </article>
+          <article class="news-item">
+            <h3>AI does not answer for you</h3>
+            <p>Since 1.1.1 a dictated question or request is treated as text. If the model still writes its own reply in Clean thought mode, your original is pasted.</p>
+          </article>
+          <article class="news-item">
+            <h3>New recording pill</h3>
+            <p>It fades in, flows from recording into recognition, glows with your voice and turns grey when offline. A short checkmark after pasting, a “cancelled” note after Esc. Click an error to open that recording in History.</p>
+          </article>
+          <article class="news-item">
+            <h3>A notch that fits your MacBook</h3>
+            <p>In notch mode the indicator takes the width of the real notch and grows out of it to both sides.</p>
+          </article>
+          <article class="news-item">
+            <h3>Forgotten recordings stop</h3>
+            <p>Hands-free recording ends after 20&nbsp;seconds of silence and pastes what you said. You can turn this off in settings.</p>
+          </article>
+          <article class="news-item">
+            <h3>Undo a deletion</h3>
+            <p>After deleting an entry you have 5&nbsp;seconds to undo. A mode is deleted only on the second click.</p>
+          </article>
+          <article class="news-item">
+            <h3>A dictionary that learns</h3>
+            <p>If the online check fixes the same word three times, Shepit suggests a replacement rule, so the word is right even offline.</p>
+          </article>
+          <article class="news-item">
+            <h3>New icon</h3>
+            <p>The Cyrillic letter “Ш” made of a wave. It no longer looks like the system sound wave in the menu bar, and it moves with your voice while recording.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="reliability">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Built to keep working through the day</h2>
+          <p class="section-sub">
+            A sleeping laptop, different headphones, a key hook switched off by the system: Shepit has a safeguard for each.
+          </p>
+        </div>
+
+        <div class="reliability-layout">
+          <div class="keycap-showcase">
+            <div class="keycap-visual">
+              <div class="mac-key" aria-hidden="true">
+                <span class="mac-key-sym">⌥</span>
+                <span class="mac-key-word">option</span>
+              </div>
+              <div>
+                <h3>One key, two gestures</h3>
+                <p class="keycap-desc">
+                  If you pressed right Option for a letter shortcut, the recording is quietly dropped. Keys can be changed in settings.
+                </p>
+              </div>
+            </div>
+
+            <div class="gesture-list">
+              <div class="gesture-row">
+                <strong>Hold the key</strong>
+                <span>Push-to-talk: release and the text is there</span>
+              </div>
+              <div class="gesture-row">
+                <strong>Short tap (&lt; 280 ms)</strong>
+                <span>Hands-free for long emails and notes</span>
+              </div>
+              <div class="gesture-row">
+                <strong>Press Esc</strong>
+                <span>Cancels the recording</span>
+              </div>
+              <div class="gesture-row">
+                <strong>Shortcut ⌥ ⇧ K</strong>
+                <span>Switches mode on the fly</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="engineering-stack">
+            <article class="eng-card">
+              <h3>A fresh audio session after sleep or a mic change</h3>
+              <p>
+                Instead of holding one stale stream all day, the app opens a clean AVAudioEngine graph on the current CoreAudio device, so it follows you between a USB studio mic, AirPods and the built-in MacBook microphone.
+              </p>
+            </article>
+
+            <article class="eng-card">
+              <h3>Self-healing hotkeys and clean pasting</h3>
+              <p>
+                When the system disables the global CGEventTap under heavy load, a watchdog timer brings it back. Keyboard modifiers are cleared while pasting, so you get a plain paste and not an accidental ⌘⌥V.
+              </p>
+            </article>
+
+            <article class="eng-card">
+              <h3>Music pauses, the cursor stays</h3>
+              <p>
+                The floating indicator is an NSPanel that never activates a window, so your cursor stays in the field. While you speak, Shepit pauses the music or mutes the sound, whichever you choose.
+              </p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="engine">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Your Mac first, cloud if you want it</h2>
+          <p class="section-sub">
+            Everyday sentences are recognized in a quarter of a second on your Apple Silicon chip; tricky brand names can optionally be checked by a cloud model.
+          </p>
+        </div>
+
+        <div class="engine-panel">
+          <div class="engine-node">
+            <h3>NVIDIA Parakeet TDT 0.6B v3 (Apple MLX)</h3>
+            <p>
+              A multilingual model stays warm in memory. It recognizes Ukrainian, English and other languages without a network, trims silence at the edges and evens out volume.
+            </p>
+            <div class="engine-specs num">
+              <span class="node-badge">100% offline</span>
+              <span>Latency: ~250 ms</span>
+              <span>One-click install</span>
+            </div>
+          </div>
+
+          <div class="engine-bridge" aria-hidden="true">
+            <svg width="36" height="24" viewBox="0 0 36 24" fill="none">
+              <path d="M2 12h30m0 0-6-6m6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Only for doubtful words or brand names</span>
+          </div>
+
+          <div class="engine-node">
+            <h3>Cloud check: Groq Whisper Large v3</h3>
+            <p>
+              Active when a free Groq key is added in settings. If the local model doubts a word or hears a foreign name, a short recording (up to 20 seconds) is checked whole; from a longer one only the doubtful fragments are sent. Offline, you keep the Parakeet text.
+            </p>
+            <div class="engine-specs num">
+              <span class="node-badge node-badge-neutral">Optional</span>
+              <span>Brands: GitHub, Figma, Notion</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="data-block">
+          <h3>Where your voice and text go</h3>
+          <dl class="data-list">
+            <div>
+              <dt>Without keys</dt>
+              <dd>Voice and text never leave your Mac. The network is used to download the runtime and model once and to check GitHub for updates.</dd>
+            </div>
+            <div>
+              <dt>Word check</dt>
+              <dd>With a Groq key and the default hybrid engine, audio (a whole short recording or fragments of a longer one) and your dictionary words go to Groq servers.</dd>
+            </div>
+            <div>
+              <dt>AI modes</dt>
+              <dd>Text is processed by Groq or, with a Gemini key, by Google. The active app name and your selected text, or up to the last 600 characters of the field, are sent along. Context can be turned off in settings.</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="interface">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Everything in one compact window</h2>
+          <p class="section-sub">
+            Seven tabs, all in Ukrainian: stats, modes, dictionary, settings, sound, models and history with an audio player. Light and dark themes, microphone choice, four recording indicator options and launch at login.
+          </p>
+        </div>
+
+        <div class="tour-shell">
+          <div class="tour-sidebar" role="tablist" aria-label="Shepit app sections">
+            <button type="button" class="tour-tab" role="tab" aria-selected="true" data-tour="stats">Home and stats</button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-tour="modes">Modes</button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-tour="vocab">Dictionary</button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-tour="history">History and files</button>
+          </div>
+
+          <div class="tour-pane" id="pane-stats" role="tabpanel">
+            <div>
+              <h3>Your dictation speed and time saved</h3>
+              <p class="tour-lead">
+                The app tracks your speaking pace in words per minute, compares it with your typing speed and shows activity per app. If you used Superwhisper before, its history is imported automatically.
+              </p>
+            </div>
+            <div class="mock-stats-row">
+              <div class="mock-stat">
+                <strong>128 wpm</strong>
+                <span>Average speed</span>
+              </div>
+              <div class="mock-stat">
+                <strong>42,800</strong>
+                <span>Words dictated</span>
+              </div>
+              <div class="mock-stat">
+                <strong>14 apps</strong>
+                <span>Where you dictate</span>
+              </div>
+              <div class="mock-stat">
+                <strong>7 h 40 min</strong>
+                <span>Time saved</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="tour-pane" id="pane-modes" role="tabpanel" hidden>
+            <div>
+              <h3>Six built-in modes, plus your own</h3>
+              <p class="tour-lead">
+                Switch modes with ⌥⇧K or add your own with a custom AI instruction. AI modes need the internet and a Groq or Gemini key. Mode names appear in the app in Ukrainian.
+              </p>
+            </div>
+            <div class="mock-list">
+              <div class="mock-row">
+                <div>
+                  <strong>Voice to text</strong>
+                  <p>Recognition with punctuation, no language model delay</p>
+                </div>
+                <span class="node-badge">Default</span>
+              </div>
+              <div class="mock-row">
+                <div>
+                  <strong>Clean thought</strong>
+                  <p>Removes filler words, repeats and self-corrections, keeps your voice</p>
+                </div>
+                <span class="node-badge node-badge-neutral">AI editing</span>
+              </div>
+              <div class="mock-row">
+                <div>
+                  <strong>Translate to English</strong>
+                  <p>You speak Ukrainian, natural English is pasted</p>
+                </div>
+                <span class="node-badge node-badge-neutral">UA to EN</span>
+              </div>
+              <div class="mock-row">
+                <div>
+                  <strong>Business tone, Git Commit, Task list</strong>
+                  <p>A polite client email, a commit message in English, a Markdown checklist</p>
+                </div>
+                <span class="node-badge node-badge-neutral">AI editing</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="tour-pane" id="pane-vocab" role="tabpanel" hidden>
+            <div>
+              <h3>Your own names, terms and instant replacements</h3>
+              <p class="tour-lead">
+                Add project names and colleagues: they become hints for the cloud check, and replacement rules fix spoken variants even offline. Voice commands are Ukrainian phrases such as «новий абзац» (new paragraph), «знак питання» (question mark) and «новий пункт» (new bullet).
+              </p>
+            </div>
+            <div class="chip-cloud">
+              <span class="vocab-chip">Shepit</span>
+              <span class="vocab-chip">Apple Silicon</span>
+              <span class="vocab-chip">Claude Code</span>
+              <span class="vocab-chip">DaVinci Resolve</span>
+              <span class="vocab-chip">GitHub</span>
+              <span class="vocab-chip">Figma</span>
+              <span class="vocab-chip">клод код → Claude Code</span>
+              <span class="vocab-chip">гітхаб → GitHub</span>
+            </div>
+          </div>
+
+          <div class="tour-pane" id="pane-history" role="tabpanel" hidden>
+            <div>
+              <h3>Keep every recording, transcribe audio and video</h3>
+              <p class="tour-lead">
+                History is stored on your Mac and audio is compressed to M4A (kept for a week by default, adjustable). Replay or copy any entry, or export the history to Markdown, TXT or SRT.
+              </p>
+            </div>
+            <div class="mock-list">
+              <div class="mock-row">
+                <div>
+                  <strong>Drop an .mp3, .m4a, .wav or .mp4 file</strong>
+                  <p>Transcribes interviews and voice messages on your Mac. With a key, doubtful fragments are checked online</p>
+                </div>
+                <span class="node-badge">Works offline</span>
+              </div>
+              <div class="mock-row">
+                <div>
+                  <strong>Unchecked recordings are marked</strong>
+                  <p>You can run the online check or AI step later; if recognition fails, the audio is kept and can be retried</p>
+                </div>
+                <span class="node-badge node-badge-neutral">offline</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Install in a minute</h2>
+          <p class="section-sub">
+            The release is distributed directly, without an Apple Developer subscription, so the easiest way is one command that clears the Gatekeeper warning for you.
+          </p>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-card">
+            <h3>One line in Terminal (recommended)</h3>
+            <p>
+              Copy the command, paste it into the Terminal app and press Enter. The script puts the latest GitHub release into Applications without Gatekeeper dialogs and opens it. Its messages are in Ukrainian. Later versions install with a button inside the app.
+            </p>
+            <div class="install-strip install-strip-full">
+              <code class="install-cmd" id="footer-cmd">curl -fsSL https://slavashootit.github.io/shepit/install.sh | zsh</code>
+              <button type="button" class="copy-btn" data-copy="footer-cmd">Copy</button>
+            </div>
+          </div>
+
+          <div class="install-card">
+            <h3>Classic .dmg disk image</h3>
+            <p>
+              Open the disk image and drag the app (named «Шепіт») into Applications. If macOS blocks it, on macOS 15 and later open System Settings, Privacy &amp; Security and click Open Anyway. On macOS 14, right-click and choose Open.
+            </p>
+            <div class="install-card-actions">
+              <a class="btn-primary" href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">
+                <span>Download .dmg</span>
+              </a>
+              <a class="btn-quiet" href="https://github.com/slavashootit/shepit/releases/latest">
+                <span>All releases</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="steps-list">
+          <div class="step-col">
+            <span class="step-num num">Step 1</span>
+            <h3>Grant two system permissions</h3>
+            <p>On the app’s home screen click «Надати» (Grant) next to Microphone and Accessibility (needed for automatic pasting).</p>
+          </div>
+          <div class="step-col">
+            <span class="step-num num">Step 2</span>
+            <h3>Download the model in one click</h3>
+            <p>Open the «Моделі» (Models) tab and click «Встановити локальну модель (~2,34 ГБ)» (Install local model). The app sets up MLX itself, no Terminal needed.</p>
+          </div>
+          <div class="step-col">
+            <span class="step-num num">Step 3</span>
+            <h3>Hold right Option and speak</h3>
+            <p>Put the cursor in any messenger, browser or notes app, hold right Option (⌥) and write at the speed you talk.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="plans">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Plans</h2>
+          <p class="section-sub">None of this is in the app yet. These are directions, with no dates and no promises.</p>
+        </div>
+        <div class="news-grid plans-grid">
+          <article class="news-item">
+            <h3>A mode for each app</h3>
+            <p>A setting to choose which mode turns on in your messenger, mail or code editor.</p>
+          </article>
+          <article class="news-item">
+            <h3>English interface</h3>
+            <p>A language switch for the app’s windows, menus and messages.</p>
+          </article>
+          <article class="news-item">
+            <h3>AI modes without the cloud</h3>
+            <p>Find out whether text can be processed on the Mac itself quickly and well enough.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-meta">
+        <img src="../assets/icon.png?v=1.2" alt="" width="28" height="28" />
+        <span>Shepit for macOS 14+ on Apple Silicon (M1, M2, M3, M4), MIT license</span>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">Download .dmg</a>
+        <a href="https://slavashootit.github.io/shepit/install.sh">install.sh</a>
+        <a href="https://github.com/slavashootit/shepit" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../app.js?v=1.2"></script>
+</body>
+</html>
