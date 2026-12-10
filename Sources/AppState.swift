@@ -9,6 +9,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = AppState()
     let updater = Updater(.init(repo: "slavashootit/shepit", bundleID: "ua.slava.shepit", assetSuffix: ".zip"))
     static var snapshotMode = false
+    /// Example phrases for off-screen screenshots only. Never written to the real history.
+    static var snapshotSamples: [RecordingItem] = []
 
     enum SessionPhase: Equatable {
         case idle
@@ -72,6 +74,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var uiNewReplTo: String = ""
     @Published var uiCopiedItemID: String? = nil
     @Published var uiIsDropTargeted: Bool = false
+    /// Which day the desk is showing. Empty means the newest day.
+    @Published var deskDayKey: String = ""
     @Published var uiGroqKeyInput: String = ""
     @Published var uiGeminiKeyInput: String = ""
     @Published var uiShowGroqKeyEditor: Bool = false
@@ -944,7 +948,39 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    func retranscribeHistoryItem(_ item: RecordingItem, engineChoice: EngineChoice, silent: Bool = false) {
+    /// Run a saved recording through another mode: clean-up when the mode asks for it, otherwise recognize again.
+    func reprocessHistoryItem(_ item: RecordingItem, as mode: ShepitMode) {
+        if mode.llmMode.isEmpty || item.noVoice || item.isFailedRecognition || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let engine: EngineChoice = mode.engine == .groq ? .groq : .parakeet
+            retranscribeHistoryItem(item, engineChoice: engine, silent: false, modeOverride: mode)
+            return
+        }
+        statusBannerMessage = "Обробляємо «\(mode.name)»…"
+        engine.postprocess(text: item.text, mode: mode, settings: settings) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let out):
+                guard out.applied, !out.text.isEmpty else {
+                    self.statusBannerMessage = "Зараз не вдалося обробити. Спробуйте ще раз, коли буде мережа."
+                    return
+                }
+                var updated = item
+                updated.text = out.text
+                updated.wordCount = out.text.split(whereSeparator: \.isWhitespace).count
+                updated.charCount = out.text.count
+                updated.modeName = mode.name
+                updated.llmPending = false
+                self.storage.saveRecording(updated)
+                self.reloadHistory()
+                TextInserter.copyToClipboard(out.text)
+                self.statusBannerMessage = "Текст у режимі «\(mode.name)» скопійовано."
+            case .failure(let err):
+                self.statusBannerMessage = "Помилка: \(err.localizedDescription)"
+            }
+        }
+    }
+
+    func retranscribeHistoryItem(_ item: RecordingItem, engineChoice: EngineChoice, silent: Bool = false, modeOverride: ShepitMode? = nil) {
         guard !item.audioFile.isEmpty else { return }
         let url = storage.resolveAudioURL(item.audioFile)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -952,11 +988,15 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
         if !silent {
-            statusBannerMessage = engineChoice == .parakeet
-                ? "Розпізнаємо ще раз локально…"
-                : "Перевіряємо онлайн через \(engineChoice.shortBadge)…"
+            if let modeOverride {
+                statusBannerMessage = "Обробляємо «\(modeOverride.name)»…"
+            } else {
+                statusBannerMessage = engineChoice == .parakeet
+                    ? "Розпізнаємо ще раз локально…"
+                    : "Перевіряємо онлайн через \(engineChoice.shortBadge)…"
+            }
         }
-        let mode = modeForItem(item)
+        let mode = modeOverride ?? modeForItem(item)
         engine.transcribe(
             audioURL: url,
             mode: mode,
@@ -978,6 +1018,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 updated.wordCount = resp.text.split(whereSeparator: \.isWhitespace).count
                 updated.charCount = resp.text.count
                 updated.engineUsed = resp.engineUsed
+                updated.modeName = mode.name
                 updated.noVoice = false
                 updated.groqAssisted = resp.groqAssisted
                 updated.netPending = resp.onlineCheckSkipped
@@ -1031,6 +1072,17 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func reloadHistory() {
         let pendingID = uiPendingDeleteItem?.id
+        if AppState.snapshotMode, !AppState.snapshotSamples.isEmpty {
+            let query = historySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+            historyItems = AppState.snapshotSamples.filter { item in
+                guard item.id != pendingID else { return false }
+                guard !query.isEmpty else { return true }
+                return item.text.localizedCaseInsensitiveContains(query)
+                    || item.appName.localizedCaseInsensitiveContains(query)
+                    || item.modeName.localizedCaseInsensitiveContains(query)
+            }
+            return
+        }
         historyItems = storage.fetchHistory(search: historySearch).filter { $0.id != pendingID }
     }
 

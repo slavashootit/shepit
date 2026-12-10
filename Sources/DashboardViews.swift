@@ -53,260 +53,101 @@ struct KeyCapBadge: View {
 
 struct MainDashboardView: View {
     @ObservedObject var app: AppState
+    @Environment(\.colorScheme) private var scheme
+
+    private var desk: DeskPalette { DeskPalette(scheme: scheme) }
+    private var showsDesk: Bool { app.selectedSection == .home || app.selectedSection == .history }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 224)
-
-            Divider()
-                .opacity(0.35)
-
-            VStack(spacing: 0) {
-                topBar
-                Divider().opacity(0.25)
-
-                UpdateBannerView(updater: app.updater)
-                GoneModelsBannerView(gone: app.workerStatus.goneModels)
-
-                if let banner = app.statusBannerMessage {
-                    HStack(spacing: 10) {
-                        Image(systemName: bannerIsError(banner) ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                            .foregroundColor(bannerIsError(banner) ? Theme.danger : Theme.accent)
-                        Text(banner)
-                            .font(.system(size: 12.5, weight: .medium))
-                        Spacer()
-                        Button(action: { app.statusBannerMessage = nil }) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 9)
-                    .background((bannerIsError(banner) ? Theme.danger : Theme.accent).opacity(0.10))
-                }
-
-                Group {
-                    switch app.selectedSection {
-                    case .home:
-                        HomeSectionView(app: app)
-                    case .modes:
-                        ModesSectionView(app: app)
-                    case .vocabulary:
-                        VocabularySectionView(app: app)
-                    case .configuration:
-                        ConfigurationSectionView(app: app)
-                    case .sound:
-                        SoundSectionView(app: app)
-                    case .models:
-                        ModelsSectionView(app: app)
-                    case .history:
-                        HistorySectionView(app: app)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            banners
+            if showsDesk {
+                DeskView(app: app)
+            } else {
+                sectionPage
             }
         }
         .frame(minWidth: 920, minHeight: 620)
+        .background(desk.bg.ignoresSafeArea())
+        .background(sectionShortcuts)
     }
 
-    // MARK: - Sidebar
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Theme.accent)
-                        .frame(width: 30, height: 30)
-                    HStack(alignment: .center, spacing: 2) {
-                        ForEach([0.38, 1.0, 1.0, 1.0, 0.38], id: \.self.hashValue) { share in
-                            Capsule().fill(Color.black.opacity(0.78)).frame(width: 2.4, height: 15 * CGFloat(share))
-                        }
+    private var banners: some View {
+        VStack(spacing: 0) {
+            UpdateBannerView(updater: app.updater)
+            GoneModelsBannerView(gone: app.workerStatus.goneModels)
+            if let banner = app.statusBannerMessage {
+                HStack(spacing: 10) {
+                    Image(systemName: bannerIsError(banner) ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                        .foregroundColor(bannerIsError(banner) ? Theme.danger : Theme.accent)
+                    Text(banner)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(desk.fg)
+                    Spacer()
+                    Button(action: { app.statusBannerMessage = nil }) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(desk.muted)
                     }
+                    .buttonStyle(.plain)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Шепіт")
-                        .font(.system(size: 15, weight: .bold))
-                    Text(app.settings.activeMode.name)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-
-            ForEach(AppSection.allCases) { sec in
-                sidebarButton(sec)
-            }
-
-            Spacer()
-
-            // Bottom Engine Live Status Pill
-            HStack(spacing: 9) {
-                Circle()
-                    .fill(engineDotColor)
-                    .frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(app.workerStatus.isModelLoaded ? "\(LocalModel.name) у пам'яті" : "Прогрівання моделі…")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
-                    Text(networkStatusLine)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.radiusM, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 14)
-            .onTapGesture {
-                app.selectedSection = .models
+                .padding(.horizontal, 22)
+                .padding(.vertical, 9)
+                .background((bannerIsError(banner) ? Theme.danger : Theme.accent).opacity(0.10))
             }
         }
-        .background(Color.primary.opacity(0.02))
     }
 
-    private var networkStatusLine: String {
-        if !app.isOnline { return "Немає мережі · працює локально" }
-        return app.workerStatus.hasGroqKey ? "Гібрид із Groq активний" : "Локальний офлайн-режим"
+    /// Modes, dictionary, sound and models stay one shortcut away. The desk itself is home and history.
+    private var sectionPage: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Button("Записи") { app.selectedSection = .home }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(desk.voice)
+                Text(app.selectedSection.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(desk.fg)
+                Spacer()
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            Group {
+                switch app.selectedSection {
+                case .home, .history:
+                    EmptyView()
+                case .modes:
+                    ModesSectionView(app: app)
+                case .vocabulary:
+                    VocabularySectionView(app: app)
+                case .configuration:
+                    ConfigurationSectionView(app: app)
+                case .sound:
+                    SoundSectionView(app: app)
+                case .models:
+                    ModelsSectionView(app: app)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
-    private var engineDotColor: Color {
-        if !app.workerStatus.lastError.isEmpty { return Theme.warning }
-        if !app.isOnline { return Theme.offline }
-        if app.workerStatus.isModelLoaded { return Theme.accent }
-        return .yellow
+    /// ⌘1…⌘7 still open each section, without a sidebar of seven equal items.
+    private var sectionShortcuts: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(AppSection.allCases.enumerated()), id: \.element.id) { index, sec in
+                Button(sec.title) { app.selectedSection = sec }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private func bannerIsError(_ text: String) -> Bool {
         text.hasPrefix("Помилка") || text.contains("недоступний") || text.contains("очищено")
-    }
-
-    private func sidebarButton(_ sec: AppSection) -> some View {
-        let isSelected = app.selectedSection == sec
-        let isHovered = app.uiHoveredSection == sec
-        let index = (AppSection.allCases.firstIndex(of: sec) ?? 0) + 1
-        return Button(action: { app.selectedSection = sec }) {
-            HStack(spacing: 11) {
-                // One accent for the whole app: the icon lights up only for the current section
-                Image(systemName: sec.icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(isSelected ? Theme.accent : .secondary)
-                    .frame(width: 22, height: 22)
-                Text(sec.title)
-                    .font(Theme.font(13.5, strong: isSelected))
-                    .foregroundColor(isSelected ? .primary : .primary.opacity(0.82))
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.radiusS + 2, style: .continuous)
-                    .fill(Color.primary.opacity(isSelected ? 0.10 : (isHovered ? 0.05 : 0)))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .onHover { inside in
-            if inside { app.uiHoveredSection = sec } else if app.uiHoveredSection == sec { app.uiHoveredSection = nil }
-        }
-        .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: .command)
-        .help("\(sec.title)  ⌘\(index)")
-        .accessibilityLabel(sec.title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    // MARK: - Top Bar (Quick Mic Picker & Record Button)
-
-    private var topBar: some View {
-        HStack(spacing: 14) {
-            Text(app.selectedSection.title)
-                .font(.system(size: 16, weight: .bold))
-
-            Spacer()
-
-            // Quick Record / Stop button
-            Button(action: { app.toggleRecordingFromMenuOrButton() }) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(isRecording ? Color.red : Theme.accent)
-                        .frame(width: 7, height: 7)
-                    Text(recordButtonLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(isRecording ? Color.red.opacity(0.16) : Color.primary.opacity(0.07))
-                )
-            }
-            .buttonStyle(.plain)
-
-            // Microphone selector (just like top-right HyperX Quadcast picker!)
-            Menu {
-                Button(action: { app.settings.selectedMicUID = "" }) {
-                    HStack {
-                        Text("Системний типовий")
-                        if app.settings.selectedMicUID.isEmpty { Image(systemName: "checkmark") }
-                    }
-                }
-                Divider()
-                ForEach(app.inputDevices) { dev in
-                    Button(action: { app.settings.selectedMicUID = dev.uid }) {
-                        HStack {
-                            Text(dev.isDefault ? "\(dev.name) (Типовий)" : dev.name)
-                            if app.settings.selectedMicUID == dev.uid { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                    Text(app.currentMicrophoneDisplayName)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 11)
-    }
-
-    private var isRecording: Bool {
-        if case .recording = app.sessionPhase { return true }
-        return false
-    }
-
-    private var recordButtonLabel: String {
-        switch app.sessionPhase {
-        case .idle: return "Запис"
-        case .recording: return "Зупинити"
-        case .transcribing: return "Обробка…"
-        }
     }
 }
 
