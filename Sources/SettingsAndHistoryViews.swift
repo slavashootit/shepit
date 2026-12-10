@@ -638,7 +638,7 @@ struct ModelsSectionView: View {
                             } else if !app.workerStatus.modelExists {
                                 HStack(spacing: 10) {
                                     Button(action: { app.installLocalParakeetModel() }) {
-                                        Label("Встановити локальну модель (~2,34 ГБ)", systemImage: "arrow.down.circle.fill")
+                                        Label("Встановити Parakeet Ultra (~1,3 ГБ)", systemImage: "arrow.down.circle.fill")
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .tint(Color(red: 0.18, green: 0.74, blue: 0.54))

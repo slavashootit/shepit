@@ -212,9 +212,25 @@ def is_hallucination(text: str) -> bool:
     clean = text.strip()
     if not clean:
         return True
+    words = clean.split()
     for pat in HALLUCINATION_PATTERNS:
-        if pat.search(clean) and len(clean.split()) <= 8:
+        if pat.search(clean) and len(words) <= 14:
             return True
+    return False
+
+
+def groq_invented(local_words: list, groq_text: str, peak: float) -> bool:
+    """Online check on a quiet clip must not replace a short hearing with a made-up sentence."""
+    if is_hallucination(groq_text):
+        return True
+    groq_words = groq_text.split()
+    if not groq_words:
+        return True
+    heard = len(local_words)
+    if peak < 0.05 and len(groq_words) > max(3, heard + 2):
+        return True
+    if 0 < heard <= 3 and len(groq_words) >= max(6, heard * 3):
+        return True
     return False
 
 
@@ -333,7 +349,7 @@ def preprocess_signal(
     if silence_removal:
         idx = np.where(rms > active_threshold)[0]
         if idx.size > 0:
-            pad_frames = 10
+            pad_frames = 18
             start_f = max(0, int(idx[0]) - pad_frames)
             end_f = min(n_frames, int(idx[-1]) + pad_frames + 1)
             start_sample = start_f * frame_len
@@ -1040,10 +1056,9 @@ class ParakeetWorker:
 
         # A short, quiet blip (key brush, breath, mic click) makes Parakeet hallucinate
         # phrases like "And more." Real speech in our history peaks ≥ 0.1; these blips ~0.04.
-        if duration_sec < 1.0 and raw_samples.size:
-            raw_peak = float(np.max(np.abs(raw_samples - float(np.mean(raw_samples)))))
-            if raw_peak < 0.06:
-                return no_voice(duration_sec)
+        raw_peak = float(np.max(np.abs(raw_samples - float(np.mean(raw_samples))))) if raw_samples.size else 0.0
+        if duration_sec < 1.0 and raw_peak < 0.06:
+            return no_voice(duration_sec)
 
         groq_assisted = False
         engine_used = MODEL_NAME
@@ -1064,7 +1079,7 @@ class ParakeetWorker:
                 net_status = "ok" if g_text else ("failed" if g_status in ("http_error", "empty") else "timeout")
             else:
                 net_status = "offline"
-            if g_text:
+            if g_text and not groq_invented([], g_text, raw_peak):
                 raw_text = g_text
                 engine_used = "Groq Whisper v3"
                 groq_assisted = True
@@ -1100,7 +1115,11 @@ class ParakeetWorker:
                             net_status = "failed"
                         else:
                             net_status = "ok"
-                        if g_full and len(g_full.split()) >= max(1, int(len(words) * 0.78)):
+                        if (
+                            g_full
+                            and not groq_invented([w["w"] for w in words], g_full, raw_peak)
+                            and len(g_full.split()) >= max(1, int(len(words) * 0.78))
+                        ):
                             corrections = diff_corrections([w["w"] for w in words], g_full.split())
                             raw_text = g_full
                             groq_assisted = True

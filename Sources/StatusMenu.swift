@@ -168,15 +168,6 @@ struct StatusMenuView: View {
 
     private func record() {
         close()
-        if case .transcribing = app.sessionPhase {
-            app.hud.showToast(
-                style: app.settings.recordingWindowStyle == .none ? .classic : app.settings.recordingWindowStyle,
-                icon: "ellipsis",
-                message: "Попередня фраза ще обробляється",
-                duration: 1.8
-            )
-            return
-        }
         app.toggleRecordingFromMenuOrButton()
     }
 

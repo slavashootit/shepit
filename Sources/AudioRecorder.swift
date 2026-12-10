@@ -31,6 +31,10 @@ final class AudioRecorder {
     private static let silenceAlarmSec: TimeInterval = 3.0
 
     private var rollingBands: [CGFloat] = Array(repeating: 0.08, count: 28)
+    /// About 0.45 s kept in memory before the key goes down, so the first syllable is not cut.
+    private var preRoll: [Int16] = []
+    private let preRollMax = 16_000 * 45 / 100
+    private var keepWarm = false
 
     init() {
         registerDeviceListeners()
@@ -207,12 +211,27 @@ final class AudioRecorder {
     // app crashes on restart) — exactly what happens with Bluetooth headphones connected.
     // AVCaptureSession opens the chosen device directly and hands us 16 kHz mono PCM16.
 
+    /// Keeps the microphone open and remembers only the last fraction of a second. Nothing is written until a recording starts.
+    func warm(preferredUID: String) {
+        keepWarm = true
+        guard !isCapturing else { return }
+        if session?.isRunning == true, activeUID == preferredUID { return }
+        activeUID = preferredUID
+        do { try setupAndStartEngine(preferredUID: preferredUID) }
+        catch { Self.log("warm mic failed: \(error.localizedDescription)") }
+    }
+
     func startRecording(preferredUID: String) throws -> URL {
-        stopEngineOnly()
+        let sameDevice = session?.isRunning == true && activeUID == preferredUID
+        if !sameDevice {
+            stopEngineInstance()
+            try setupAndStartEngine(preferredUID: preferredUID)
+        }
 
         sampleLock.lock()
-        recordedSamples16k.removeAll(keepingCapacity: true)
+        recordedSamples16k = preRoll
         recordedSamples16k.reserveCapacity(16_000 * 60)
+        preRoll.removeAll(keepingCapacity: true)
         sampleLock.unlock()
 
         rollingBands = Array(repeating: 0.08, count: 28)
@@ -359,7 +378,7 @@ final class AudioRecorder {
         watchdogWorkItem = nil
         flushTimer?.cancel()
         flushTimer = nil
-        stopEngineInstance()
+        // Leave the microphone open so the next phrase still has a little audio from before the key.
 
         let elapsedMs: Double
         if let st = startTime {
@@ -391,7 +410,9 @@ final class AudioRecorder {
         watchdogWorkItem = nil
         flushTimer?.cancel()
         flushTimer = nil
-        stopEngineInstance()
+        sampleLock.lock()
+        recordedSamples16k.removeAll(keepingCapacity: true)
+        sampleLock.unlock()
 
         if let url = currentWAVURL {
             try? FileManager.default.removeItem(at: url)
@@ -424,13 +445,21 @@ final class AudioRecorder {
     // MARK: - Incoming 16 kHz mono PCM16 & Waveform (capture queue)
 
     private func processSamples(_ samples: [Int16]) {
-        guard isCapturing, !samples.isEmpty else { return }
+        guard !samples.isEmpty else { return }
+        let capturing = isCapturing
 
         sampleLock.lock()
-        recordedSamples16k.append(contentsOf: samples)
-        // A live microphone in a quiet room still jitters by a few steps; a dead channel gives pure zeros
-        if samples.contains(where: { $0 > 1 || $0 < -1 }) { lastSignalAt = Date() }
+        if capturing {
+            recordedSamples16k.append(contentsOf: samples)
+            if samples.contains(where: { $0 > 1 || $0 < -1 }) { lastSignalAt = Date() }
+        } else if keepWarm {
+            preRoll.append(contentsOf: samples)
+            if preRoll.count > preRollMax {
+                preRoll.removeFirst(preRoll.count - preRollMax)
+            }
+        }
         sampleLock.unlock()
+        guard capturing else { return }
 
         // Buffers arrive in small chunks of varying size; emit one waveform bar per ~21 ms
         // so the HUD moves at the same pace on every microphone.
