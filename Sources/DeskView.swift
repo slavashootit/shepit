@@ -97,6 +97,9 @@ struct DeskView: View {
                         }
                         .foregroundColor(on ? desk.fg : desk.muted)
                         .frame(width: 48, height: 48)
+                        // The whole column row is the target, not just the glyphs of the date
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(on ? desk.bg : Color.clear)
@@ -300,6 +303,8 @@ struct DeskView: View {
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                         }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Показати цю фразу")

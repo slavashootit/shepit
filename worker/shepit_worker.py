@@ -378,9 +378,13 @@ def preprocess_signal(
         if idx.size > 0:
             pad_frames = 18
             start_f = max(0, int(idx[0]) - pad_frames)
-            end_f = min(n_frames, int(idx[-1]) + pad_frames + 1)
             start_sample = start_f * frame_len
-            end_sample = min(samples.size, end_f * frame_len)
+            # The end of a sentence is often much quieter than the rest: judged by the same relative
+            # threshold as the start it swallowed the last words. At the end only real silence goes
+            # (an absolute floor), and a generous margin stays even then.
+            sound = np.where(rms > 0.0032)[0]
+            last = max(int(idx[-1]), int(sound[-1]) if sound.size else 0)
+            end_sample = min(samples.size, (last + 1) * frame_len + int(sr * 1.5))
             if end_sample - start_sample >= int(sr * 0.2):
                 trim_offset_sec = start_sample / sr
                 samples = samples[start_sample:end_sample]
@@ -903,6 +907,8 @@ class ParakeetWorker:
     def run_samples(self, samples):
         self.ensure_loaded()
         sr = self.model.preprocessor_config.sample_rate
+        # A moment of silence after the last word lets the model finish it instead of dropping it
+        samples = np.concatenate([samples, np.zeros(int(sr * 0.6), dtype=np.float32)])
         min_samples = self.model.preprocessor_config.hop_length * 2
         if samples.size < min_samples:
             samples = np.pad(samples, (0, min_samples - samples.size))
