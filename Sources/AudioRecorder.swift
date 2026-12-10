@@ -23,6 +23,12 @@ final class AudioRecorder {
 
     var onWaveformUpdate: (([CGFloat], TimeInterval) -> Void)?
     var onDevicesChanged: (() -> Void)?
+    /// true — the microphone has delivered nothing but digital zeros (or nothing at all) for a few seconds
+    var onMicSilence: ((Bool) -> Void)?
+    private var lastSignalAt = Date()
+    private var silenceReported = false
+    private var silenceTimer: Timer?
+    private static let silenceAlarmSec: TimeInterval = 3.0
 
     private var rollingBands: [CGFloat] = Array(repeating: 0.08, count: 28)
 
@@ -232,7 +238,32 @@ final class AudioRecorder {
         flushTimer = timer
 
         scheduleWatchdog()
+        startSilenceMonitor()
         return url
+    }
+
+    /// The watchdog above only checks the first moments; headsets can also drop out in the middle.
+    private func startSilenceMonitor() {
+        silenceTimer?.invalidate()
+        sampleLock.lock(); lastSignalAt = Date().addingTimeInterval(1.5); sampleLock.unlock()
+        silenceReported = false
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self, self.isCapturing else { return }
+            self.sampleLock.lock()
+            let quietFor = Date().timeIntervalSince(self.lastSignalAt)
+            self.sampleLock.unlock()
+            let silent = quietFor > Self.silenceAlarmSec
+            guard silent != self.silenceReported else { return }
+            self.silenceReported = silent
+            self.onMicSilence?(silent)
+            if silent {
+                Self.log("mic silent for \(Int(quietFor)) s mid-recording → reopening input")
+                do { try self.setupAndStartEngine(preferredUID: self.activeUID) }
+                catch { Self.log("reopen after silence failed: \(error.localizedDescription)") }
+            } else {
+                Self.log("mic signal is back")
+            }
+        }
     }
 
     /// Anti-zombie watchdog. A USB mic that hangs after sleep is detected in 0.8 s.
@@ -322,6 +353,8 @@ final class AudioRecorder {
 
     func stopRecording() -> (wavURL: URL?, durationMs: Double) {
         isCapturing = false
+        silenceTimer?.invalidate()
+        silenceTimer = nil
         watchdogWorkItem?.cancel()
         watchdogWorkItem = nil
         flushTimer?.cancel()
@@ -352,6 +385,8 @@ final class AudioRecorder {
 
     func cancelRecording() {
         isCapturing = false
+        silenceTimer?.invalidate()
+        silenceTimer = nil
         watchdogWorkItem?.cancel()
         watchdogWorkItem = nil
         flushTimer?.cancel()
@@ -393,6 +428,8 @@ final class AudioRecorder {
 
         sampleLock.lock()
         recordedSamples16k.append(contentsOf: samples)
+        // A live microphone in a quiet room still jitters by a few steps; a dead channel gives pure zeros
+        if samples.contains(where: { $0 > 1 || $0 < -1 }) { lastSignalAt = Date() }
         sampleLock.unlock()
 
         // Buffers arrive in small chunks of varying size; emit one waveform bar per ~21 ms

@@ -194,6 +194,7 @@ final class TranscriptionEngine {
                 "custom_prompt": mode.customPrompt,
                 "autocapitalize": mode.autocapitalize,
                 "replacements": activeReplacements,
+                "vocabulary": settings.vocabulary,
                 "online": online
             ]
             self.sendRawCommand(payload, timeout: 30.0) { result in

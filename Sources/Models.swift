@@ -432,6 +432,7 @@ struct ShepitSettings: Codable, Equatable {
     // Optional so settings saved by older builds still decode; nil means "on"
     var autoStopOnSilence: Bool? = nil
     var autoRedoAfterOffline: Bool? = nil
+    var learnFromEdits: Bool? = nil
 
     var activeMode: ShepitMode {
         modes.first(where: { $0.id == activeModeID }) ?? modes.first ?? ShepitMode.defaultModes[0]

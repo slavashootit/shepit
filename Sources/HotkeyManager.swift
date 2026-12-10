@@ -19,6 +19,8 @@ final class HotkeyManager {
     var onCancelRequested: (() -> Void)?
     var onSilentAbortRequested: (() -> Void)?
     var onCycleModeRequested: (() -> Void)?
+    /// ⌃ added to the dictation key: this one dictation goes out in English
+    var onTranslateRequested: (() -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -221,9 +223,24 @@ final class HotkeyManager {
         return false
     }
 
+    /// The recording was thrown away while the key may still be held: its release must do nothing
+    func markCancelled() {
+        isPTTModifierPhysicallyDown = false
+        ignoreNextModifierUp = true
+    }
+
     private func handleModifierChange(keyCode: UInt16, activeFlags: CGEventFlags) {
         let ptt = settings.pushToTalkShortcut
         guard ptt.enabled, ptt.isModifierOnly else { return }
+
+        // ⌃ pressed during a recording → English for this dictation
+        if (keyCode == 59 || keyCode == 62) && keyCode != ptt.keyCode {
+            // Only while the dictation key is held: ⌃ shortcuts during a hands-free recording stay themselves
+            if activeFlags.contains(.maskControl) && isPTTModifierPhysicallyDown {
+                DispatchQueue.main.async { [weak self] in self?.onTranslateRequested?() }
+            }
+            return
+        }
 
         let matchesKey: Bool
         if settings.allowAnyOptionForPTT && (ptt.keyCode == 61 || ptt.keyCode == 58) {
@@ -237,7 +254,9 @@ final class HotkeyManager {
         let isNowDown = activeFlags.contains(expectedFlag)
 
         // Ensure no other modifiers (Cmd/Ctrl/Shift) are held when starting PTT
-        let otherMask: CGEventFlags = [.maskCommand, .maskControl, .maskShift]
+        // (⌃ is allowed next to ⌥: it means "dictate in English")
+        let translates = expectedFlag == .maskAlternate && activeFlags.contains(.maskControl)
+        let otherMask: CGEventFlags = expectedFlag == .maskAlternate ? [.maskCommand, .maskShift] : [.maskCommand, .maskControl, .maskShift]
         let hasOtherModifiers = !activeFlags.intersection(otherMask).isEmpty && expectedFlag == .maskAlternate
 
         if isNowDown && !isPTTModifierPhysicallyDown {
@@ -259,6 +278,7 @@ final class HotkeyManager {
                 ignoreNextModifierUp = false
                 DispatchQueue.main.async { [weak self] in
                     self?.onStartPTTRequested?()
+                    if translates { self?.onTranslateRequested?() }
                 }
             }
         } else if !isNowDown && isPTTModifierPhysicallyDown {
@@ -289,9 +309,8 @@ final class HotkeyManager {
         let cleanFlags = Self.relevantCGFlags(from: activeFlags)
 
         // 1. Esc cancels active recording (and swallows Esc so active chat/dialog doesn't close!)
+        // The first press only asks for confirmation, so the key state stays as it is
         if keyCode == 53 && isRecordingActive {
-            isPTTModifierPhysicallyDown = false
-            ignoreNextModifierUp = true
             DispatchQueue.main.async { [weak self] in
                 self?.onCancelRequested?()
             }

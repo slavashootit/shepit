@@ -916,14 +916,14 @@ struct VocabularySectionView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("«Шепіт» помітив повторювані виправлення")
                                 .font(.system(size: 14.5, weight: .bold))
-                            Text("Ці слова онлайн-перевірка щоразу виправляє після локальної моделі. Додайте заміну — і вони будуть правильними навіть без інтернету.")
+                            Text("Ці слова ви виправляєте руками після вставки або їх щоразу виправляє онлайн-перевірка. Додайте заміну, і далі вони будуть правильними одразу.")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                             ForEach(app.vocabSuggestions) { suggestion in
                                 HStack(spacing: 10) {
                                     Text("«\(suggestion.from)» → «\(suggestion.to)»")
                                         .font(Theme.font(13, strong: true))
-                                    Text("\(suggestion.count) рази")
+                                    Text("× \(suggestion.count)")
                                         .font(Theme.digits(11, strong: false))
                                         .foregroundColor(.secondary)
                                     Spacer()
@@ -940,12 +940,27 @@ struct VocabularySectionView: View {
                     }
                 }
 
+                SectionCard {
+                    Toggle(isOn: Binding(
+                        get: { app.settings.learnFromEdits ?? true },
+                        set: { app.settings.learnFromEdits = $0 }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Вчитися з моїх правок")
+                                .font(.system(size: 13.5, weight: .medium))
+                            Text("Після вставки «Шепіт» ще півтори хвилини дивиться на це поле. Виправите слово двічі, і він запропонує заміну. Зберігаються лише пари слів, а не сам текст.")
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
                 // Custom Vocabulary Words
                 SectionCard {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Власні слова, імена та бренди")
                             .font(.system(size: 14.5, weight: .bold))
-                        Text("Підказують розпізнавачу правильне написання спеціалізованих термінів, клієнтів і англійських назв.")
+                        Text("Пишіть слово так, як воно має виглядати: DaVinci Resolve, Вольтех, прізвище клієнта. Режим «Чиста думка» й онлайн-перевірка підставлять це написання, навіть коли почули кирилицею.")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
 

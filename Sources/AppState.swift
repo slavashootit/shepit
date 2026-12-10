@@ -79,6 +79,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     let recorder = AudioRecorder()
     let engine = TranscriptionEngine()
     let hud = FloatingHUDController()
+    let editLearner = EditLearner()
     lazy var hotkeyManager = HotkeyManager(settings: settings)
 
     private var activeRecordingURL: URL?
@@ -117,6 +118,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
         // Snapshot tool renders screens off-screen: no hotkeys, no recognition worker, no network watcher
         guard !AppState.snapshotMode else { return }
+
+        recoverUnfinishedRecordings()
 
         hotkeyManager.start()
         engine.startAndWarmup()
@@ -169,7 +172,16 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             Task { @MainActor in self?.stopAndTranscribe() }
         }
         hud.model.onCancelTap = { [weak self] in
-            Task { @MainActor in self?.cancelRecording(silent: false) }
+            Task { @MainActor in self?.requestCancel() }
+        }
+        hotkeyManager.onTranslateRequested = { [weak self] in
+            Task { @MainActor in self?.switchSessionToEnglish() }
+        }
+        editLearner.onCorrections = { [weak self] found in
+            Task { @MainActor in self?.learnFromUserEdits(found) }
+        }
+        recorder.onMicSilence = { [weak self] silent in
+            Task { @MainActor in self?.hud.setMicSilent(silent) }
         }
 
         hotkeyManager.onStartPTTRequested = { [weak self] in
@@ -182,7 +194,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             Task { @MainActor in self?.stopAndTranscribe() }
         }
         hotkeyManager.onCancelRequested = { [weak self] in
-            Task { @MainActor in self?.cancelRecording(silent: false) }
+            Task { @MainActor in self?.requestCancel() }
         }
         hotkeyManager.onSilentAbortRequested = { [weak self] in
             Task { @MainActor in self?.cancelRecording(silent: true) }
@@ -325,6 +337,9 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
 
+        // The previous text is as corrected as it is going to be
+        editLearner.finish()
+
         // Capture frontmost app before recording starts
         let front = NSWorkspace.shared.frontmostApplication
         if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
@@ -393,8 +408,76 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         onMenuStateChanged?()
     }
 
+    private var cancelConfirmUntil = Date.distantPast
+    private static let cancelConfirmWindow: TimeInterval = 3.0
+
+    /// Esc (or the esc button): the first press only asks, the second one within 3 s throws the recording away.
+    func requestCancel() {
+        guard case .recording = sessionPhase else { return }
+        if Date() < cancelConfirmUntil {
+            hotkeyManager.markCancelled()
+            cancelRecording(silent: false)
+            return
+        }
+        // With the pill switched off the question would be invisible — show it anyway
+        let until = Date().addingTimeInterval(Self.cancelConfirmWindow)
+        cancelConfirmUntil = until
+        hud.setCancelArmed(true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.cancelConfirmWindow) { [weak self] in
+            guard let self, self.cancelConfirmUntil == until else { return }
+            self.hud.setCancelArmed(false)
+        }
+    }
+
+    /// ⌃ together with the dictation key: translate just this one, the chosen mode stays as it was
+    func switchSessionToEnglish() {
+        guard case .recording = sessionPhase,
+              let mode = settings.modes.first(where: { $0.llmMode == "translate_en" }),
+              activeSessionMode?.id != mode.id else { return }
+        activeSessionMode = mode
+        stopLivePreviewTimer()
+        hud.showEnglishBadge(modeName: mode.name)
+    }
+
+    /// A crash or a power cut leaves the temporary recording behind: move it into History instead of losing it.
+    func recoverUnfinishedRecordings() {
+        let tmp = FileManager.default.temporaryDirectory
+        let files = (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? []
+        for url in files where url.lastPathComponent.hasPrefix("shepit_live_") && url.pathExtension == "wav" {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let durationMs = Double(max(0, (values?.fileSize ?? 0) - 44)) / 32.0 // 16 kHz mono PCM16
+            guard durationMs >= 1500 else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            let id = UUID().uuidString
+            let saved = storage.archiveWAVToM4A(wavURL: url, id: id, retention: .oneWeek)
+            guard !saved.isEmpty else { continue }
+            storage.saveRecording(RecordingItem(
+                id: id,
+                timestamp: values?.contentModificationDate ?? Date(),
+                durationMs: durationMs,
+                wordCount: 0,
+                charCount: 0,
+                processingMs: 0,
+                appName: "",
+                appBundleID: "",
+                modeName: settings.activeMode.name,
+                engineUsed: RecordingItem.failedEngineLabel,
+                text: "[Диктування перервалося — аудіо збережено, натисніть «Повторити»]",
+                rawText: "",
+                audioFile: saved,
+                noVoice: false,
+                fromFile: false,
+                groqAssisted: false
+            ))
+            reloadHistory()
+        }
+    }
+
     func cancelRecording(silent: Bool) {
         guard case .recording = sessionPhase else { return }
+        cancelConfirmUntil = .distantPast
         stopLivePreviewTimer()
         recorder.cancelRecording()
         activeRecordingURL = nil
@@ -414,6 +497,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func stopAndTranscribe() {
         guard case .recording = sessionPhase else { return }
         stopLivePreviewTimer()
+        cancelConfirmUntil = .distantPast
 
         let (wavURL, durationMs) = recorder.stopRecording()
         hotkeyManager.isRecordingActive = false
@@ -495,6 +579,12 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 ) { [weak self] pastedViaAX in
                     guard let self else { return }
                     SoundFX.shared.play(.pasteDone, style: self.settings.soundEffectStyle, volume: self.settings.soundVolume)
+                    // Edits of a translation or a rewritten letter say nothing about recognition
+                    if mode.autoPaste, pastedViaAX, mode.llmMode.isEmpty || mode.llmMode == "clean",
+                       self.settings.learnFromEdits ?? true,
+                       let pid = capturedApp?.processIdentifier, capturedApp?.bundleIdentifier != Bundle.main.bundleIdentifier {
+                        self.editLearner.watch(pasted: finalText, pid: pid, appName: appName)
+                    }
                     if mode.autoPaste && !pastedViaAX {
                         self.hud.showToast(
                             style: self.settings.recordingWindowStyle,
@@ -646,13 +736,48 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         refreshVocabSuggestions()
     }
 
+    private static let editedKey = "userCorrections"
+    /// A fix made by hand is a much stronger signal than a disagreement between two recognisers
+    private static let suggestAfterEdits = 2
+
+    private func learnFromUserEdits(_ corrections: [(from: String, to: String)]) {
+        var counts = (UserDefaults.standard.dictionary(forKey: Self.editedKey) as? [String: Int]) ?? [:]
+        var keys = Set<String>()
+        for c in corrections {
+            let key = "\(c.from.lowercased())\t\(c.to)"
+            counts[key, default: 0] += 1
+            keys.insert(key)
+        }
+        UserDefaults.standard.set(counts, forKey: Self.editedKey)
+        let known = Set(vocabSuggestions.map(\.id))
+        refreshVocabSuggestions()
+        if let fresh = vocabSuggestions.first(where: { keys.contains($0.id) && !known.contains($0.id) }), sessionPhase == .idle {
+            hud.showToast(
+                style: settings.recordingWindowStyle,
+                icon: "character.book.closed.fill",
+                message: "У словник? «\(fresh.from)» → «\(fresh.to)»",
+                duration: 3.5,
+                tone: .success,
+                onTap: { [weak self] in
+                    self?.hud.hide()
+                    self?.onOpenMainWindowRequested?(.vocabulary)
+                }
+            )
+        }
+    }
+
     func refreshVocabSuggestions() {
-        let counts = (UserDefaults.standard.dictionary(forKey: Self.learnedKey) as? [String: Int]) ?? [:]
+        let heard = (UserDefaults.standard.dictionary(forKey: Self.learnedKey) as? [String: Int]) ?? [:]
+        let edited = (UserDefaults.standard.dictionary(forKey: Self.editedKey) as? [String: Int]) ?? [:]
+        var counts = heard.filter { $0.value >= Self.suggestAfter }
+        for (key, value) in edited where value >= Self.suggestAfterEdits {
+            counts[key] = max(counts[key] ?? 0, value)
+        }
         let dismissed = Set(UserDefaults.standard.stringArray(forKey: Self.dismissedKey) ?? [])
         let existing = Set(settings.replacements.map { $0.from.lowercased() })
         vocabSuggestions = counts.compactMap { key, count -> VocabSuggestion? in
             let parts = key.components(separatedBy: "\t")
-            guard parts.count == 2, count >= Self.suggestAfter,
+            guard parts.count == 2,
                   !dismissed.contains(key), !existing.contains(parts[0]) else { return nil }
             return VocabSuggestion(from: parts[0], to: parts[1], count: count)
         }
@@ -661,6 +786,11 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func acceptVocabSuggestion(_ suggestion: VocabSuggestion) {
         settings.replacements.append(ReplacementRule(from: suggestion.from, to: suggestion.to))
+        // Brand names also go to the dictionary, which the AI cleanup reads
+        if suggestion.to.contains(where: { $0.isUppercase || $0.isASCII && $0.isLetter }),
+           !settings.vocabulary.contains(where: { $0.caseInsensitiveCompare(suggestion.to) == .orderedSame }) {
+            settings.vocabulary.append(suggestion.to)
+        }
         refreshVocabSuggestions()
     }
 

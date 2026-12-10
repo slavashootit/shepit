@@ -38,6 +38,17 @@ final class HUDViewModel: ObservableObject {
     /// Drives the appear / disappear transition; the panel itself is ordered in and out around it.
     @Published var isShown: Bool = false
     @Published var isOffline: Bool = false
+    /// Esc was pressed once and waits for the second press
+    @Published var cancelArmed: Bool = false
+    @Published var micSilent: Bool = false
+    @Published var toEnglish: Bool = false
+
+    /// The one line shown over a running recording, if anything needs saying
+    var recordingNotice: (icon: String, text: String, color: Color)? {
+        if cancelArmed { return ("xmark.circle.fill", "Скасувати запис? Esc ще раз", Theme.danger) }
+        if micSilent { return ("mic.slash.fill", "Мікрофон мовчить — перевірте звук", Theme.warning) }
+        return nil
+    }
     @Published var reduceMotion: Bool = false
     /// Real notch geometry of the target screen (zero width when the screen has none)
     @Published var notchWidth: CGFloat = 0
@@ -76,11 +87,39 @@ final class FloatingHUDController {
         model.modeName = modeName
         model.isOffline = isOffline
         model.livePreviewText = ""
+        model.cancelArmed = false
+        model.micSilent = false
+        model.toEnglish = false
         setPhase(.recording(handsFree: handsFree))
         if style == .none {
             hidePanelImmediately()
             return
         }
+        present()
+    }
+
+    func setCancelArmed(_ armed: Bool) {
+        withAnimation(Theme.spring) { model.cancelArmed = armed }
+        revealForNotice(armed)
+    }
+
+    func setMicSilent(_ silent: Bool) {
+        withAnimation(Theme.spring) { model.micSilent = silent }
+        revealForNotice(silent)
+    }
+
+    func showEnglishBadge(modeName: String) {
+        withAnimation(Theme.spring) {
+            model.toEnglish = true
+            model.modeName = modeName
+            model.livePreviewText = ""
+        }
+    }
+
+    /// With the window style «none» there is no pill: bring one up just for the question or warning
+    private func revealForNotice(_ show: Bool) {
+        guard show, case .recording = model.phase, model.style == .none else { return }
+        model.style = .mini
         present()
     }
 
@@ -311,7 +350,21 @@ struct FloatingHUDView: View {
 
     private var bottomStack: some View {
         VStack(spacing: 8) {
-            if vm.style == .classic, !vm.livePreviewText.isEmpty, case .recording = vm.phase {
+            if let notice = vm.recordingNotice, case .recording = vm.phase {
+                HStack(spacing: 8) {
+                    Image(systemName: notice.icon)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(notice.color)
+                    Text(notice.text)
+                        .font(Theme.font(12.5, strong: true))
+                        .foregroundColor(.white.opacity(0.95))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(HUDSurface().clipShape(Capsule(style: .continuous)))
+                .overlay(Capsule(style: .continuous).strokeBorder(notice.color.opacity(0.55), lineWidth: 1))
+                .transition(.opacity.combined(with: .offset(y: 8)))
+            } else if vm.style == .classic, !vm.livePreviewText.isEmpty, case .recording = vm.phase {
                 Text(vm.livePreviewText)
                     .font(Theme.font(12.5))
                     .foregroundColor(.white.opacity(0.92))
@@ -479,6 +532,16 @@ struct FloatingHUDView: View {
                 .foregroundColor(.white.opacity(0.88))
                 .frame(minWidth: 34, alignment: .leading)
 
+            if vm.toEnglish {
+                Text("EN")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundColor(tint)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint.opacity(0.18)))
+                    .help("Ця диктовка вставиться англійською")
+            }
+
             if vm.isOffline {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 11, weight: .semibold))
@@ -534,6 +597,7 @@ struct NotchHUDView: View {
     private var showsLowerRow: Bool {
         switch vm.phase {
         case .transcribing, .toast, .cancelled, .done: return true
+        case .recording: return vm.recordingNotice != nil || vm.toEnglish
         default: return false
         }
     }
@@ -669,6 +733,16 @@ struct NotchHUDView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 14)
+        case .recording:
+            if let notice = vm.recordingNotice {
+                Label(notice.text, systemImage: notice.icon)
+                    .font(Theme.font(11.5, strong: true))
+                    .foregroundColor(notice.color)
+            } else {
+                Text("Вставиться англійською")
+                    .font(Theme.font(11.5, strong: true))
+                    .foregroundColor(.white.opacity(0.85))
+            }
         default:
             EmptyView()
         }

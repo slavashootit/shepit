@@ -9,6 +9,7 @@ Shepit Persistent Recognition Worker
 Протокол: JSON Lines (stdin -> stdout), діагностика -> stderr.
 """
 
+import difflib
 import io
 import json
 import math
@@ -596,18 +597,41 @@ def _words(s: str) -> list[str]:
     return re.findall(r"\w+", s.lower())
 
 
-def looks_like_answer(raw: str, out: str) -> bool:
-    """Clean mode only removes words, so almost every output word must exist in the raw text.
-    If the model wrote its own reply instead, most words are new — fall back to the raw text."""
-    out_words = _words(out)
+def _fold(s: str) -> list[str]:
+    """Words with spelling noise removed, so a corrected spelling still counts as the same word."""
+    flat = re.sub(r"[’'ʼ`]", "", s.lower()).replace("є", "е").replace("ґ", "г").replace("ё", "е")
+    return re.findall(r"\w+", flat)
+
+
+def looks_like_answer(raw: str, out: str, vocabulary: list[str] | None = None) -> bool:
+    """Clean mode removes words and fixes spelling, so almost every output word must come from the
+    raw text (or the author's dictionary). If the model wrote its own reply instead, most words
+    are new — fall back to the raw text."""
+    out_words = _fold(out)
     if not out_words:
         return True
-    raw_set = set(_words(raw))
-    known = sum(1 for w in out_words if w in raw_set)
-    return known / len(out_words) < 0.7 or len(out_words) > len(_words(raw)) * 1.3 + 3
+    raw_words = _fold(raw)
+    known_set = set(raw_words) | set(_fold(" ".join(vocabulary or [])))
+
+    def known(w: str) -> bool:
+        # A changed case ending or one fixed letter is a correction, not a new word
+        return w in known_set or (len(w) >= 4 and bool(difflib.get_close_matches(w, known_set, n=1, cutoff=0.72)))
+
+    share = sum(1 for w in out_words if known(w)) / len(out_words)
+    return share < 0.7 or len(out_words) > len(raw_words) * 1.3 + 3
 
 
-def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | None) -> str:
+UKRAINIAN_SPELLING_RULES = (
+    " Якщо текст українською, виправ помилки за чинним українським правописом: апостроф "
+    "(«п’ятниця», «комп’ютер»), літеру ґ там, де вона потрібна («ґанок», «аґрус»), «проєкт», "
+    "відмінкові закінчення й узгодження слів, кличний відмінок у звертаннях, коми та інші розділові "
+    "знаки; кальки з російської на кшталт «на протязі», «по замовчуванню», «приймати участь» заміни "
+    "природними відповідниками. Слова автора не переписуй і стиль не прикрашай."
+)
+
+
+def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | None,
+                            vocabulary: list[str] | None = None) -> str:
     if llm_mode == "clean":
         sys_prompt = (
             "Ти редактор живого диктування. Прибери тільки випадкові обмовки, заїкання, "
@@ -615,7 +639,7 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
             "(наприклад «у вівторок, ні, в середу» -> «в середу»). "
             "Збережи мову оригіналу, всі факти, цифри, назви брендів і природний живий голос автора. "
             "Не додавай нічого від себе. Поверни ТІЛЬКИ готовий текст без лапок і коментарів."
-        )
+        ) + UKRAINIAN_SPELLING_RULES
     elif llm_mode == "translate_en":
         sys_prompt = (
             "Translate the dictated text into natural, clear, idiomatic English. "
@@ -626,6 +650,14 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
     else:
         return ""
     sys_prompt = DICTATION_GUARD + sys_prompt
+
+    words = [str(w).strip() for w in (vocabulary or []) if str(w).strip()][:120]
+    if words:
+        sys_prompt += (
+            "\n\nСловник автора — правильне написання його назв і термінів: " + ", ".join(words) + ". "
+            "Якщо в тексті є таке слово, записане на слух, кирилицею чи з помилкою, напиши його саме так. "
+            "Слів зі словника, яких у тексті не було, не додавай."
+        )
 
     if context:
         ctx_parts = []
@@ -644,9 +676,9 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
     return sys_prompt
 
 
-def finalize_llm_output(raw: str, out: str, llm_mode: str) -> tuple[str, str]:
+def finalize_llm_output(raw: str, out: str, llm_mode: str, vocabulary: list[str] | None = None) -> tuple[str, str]:
     out = strip_dictation_tags(out)
-    if not out or (llm_mode == "clean" and looks_like_answer(raw, out)):
+    if not out or (llm_mode == "clean" and looks_like_answer(raw, out, vocabulary)):
         log(f"LLM answered instead of cleaning, keeping raw text: {out[:80]!r}")
         return raw, "failed"
     return out, "applied"
@@ -659,12 +691,13 @@ def apply_llm_postprocess(
     context: dict | None = None,
     online: bool = True,
     budget_sec: float = 5.0,
+    vocabulary: list[str] | None = None,
 ) -> tuple[str, str]:
     """Returns (text, status). status: none | applied | offline | failed.
     The whole step (Groq, then Gemini) shares one wall-clock budget."""
     if not llm_mode or not text.strip():
         return text, "none"
-    sys_prompt = build_llm_system_prompt(llm_mode, custom_prompt, context)
+    sys_prompt = build_llm_system_prompt(llm_mode, custom_prompt, context, vocabulary)
     if not sys_prompt:
         return text, "none"
 
@@ -710,7 +743,7 @@ def apply_llm_postprocess(
 
             out, status = net_call(groq_request, groq_budget, model_id, "Groq")
             if status == "ok" and out:
-                return finalize_llm_output(text, out, llm_mode)
+                return finalize_llm_output(text, out, llm_mode, vocabulary)
             if status in ("timeout", "conn_error"):
                 # The network itself is the problem: another model or provider would only add waiting
                 return text, "offline"
@@ -743,7 +776,7 @@ def apply_llm_postprocess(
 
             out, status = net_call(gemini_request, remaining, model_id, "Gemini")
             if status == "ok" and out:
-                return finalize_llm_output(text, out, llm_mode)
+                return finalize_llm_output(text, out, llm_mode, vocabulary)
             if status in ("timeout", "conn_error"):
                 return text, "offline"
 
@@ -771,8 +804,6 @@ def apply_replacements_and_format(
 
 def diff_corrections(before: list[str], after: list[str]) -> list[dict]:
     """Single-word swaps Groq made over Parakeet — raw material for the learning vocabulary."""
-    import difflib
-
     strip = ".,!?…:;«»\"'()—–-"
     out: list[dict] = []
     matcher = difflib.SequenceMatcher(a=[w.lower().strip(strip) for w in before], b=[w.lower().strip(strip) for w in after], autojunk=False)
@@ -937,7 +968,8 @@ class ParakeetWorker:
             llm_status = "none"
             if llm_mode:
                 final_text, llm_status = apply_llm_postprocess(
-                    final_text, llm_mode, custom_prompt, context=context, online=online, budget_sec=llm_budget
+                    final_text, llm_mode, custom_prompt, context=context, online=online, budget_sec=llm_budget,
+                    vocabulary=vocabulary,
                 )
             final_text = apply_replacements_and_format(final_text, replacements, autocapitalize)
             return {
@@ -1158,6 +1190,7 @@ class ParakeetWorker:
             context=None,
             online=bool(req.get("online", True)),
             budget_sec=20.0,
+            vocabulary=req.get("vocabulary") or [],
         )
         out = apply_replacements_and_format(
             out, req.get("replacements") or [], bool(req.get("autocapitalize", True))
