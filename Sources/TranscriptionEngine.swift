@@ -172,7 +172,7 @@ final class TranscriptionEngine {
                     localPayload["online"] = false
                     localPayload["force_network"] = false
                     self.ensureProcessStarted()
-                    self.sendRawCommand(localPayload, timeout: 30.0) { retry in
+                    self.sendRawCommand(localPayload, timeout: 30.0, first: true) { retry in
                         switch retry {
                         case .success(let dict):
                             var resp = Self.parseResponse(dict, fallbackEngine: EngineChoice.parakeet.shortBadge)
@@ -344,14 +344,18 @@ final class TranscriptionEngine {
             _ = handle.availableData
         }
 
-        proc.terminationHandler = { [weak self] _ in
+        proc.terminationHandler = { [weak self] ended in
             self?.ioQueue.async {
-                self?.failAllPending(with: "Воркер розпізнавання перезапущено")
-                self?.currentStatus.isRunning = false
-                self?.currentStatus.isModelLoaded = false
-                if let st = self?.currentStatus {
-                    DispatchQueue.main.async { self?.onStatusUpdate?(st) }
-                }
+                // A worker we replaced ourselves must not take down the requests of its successor
+                guard let self, self.process === ended else { return }
+                self.process = nil
+                self.stdinHandle = nil
+                self.failAllPending(with: "Воркер розпізнавання перезапущено")
+                self.pumpCommandQueue()
+                self.currentStatus.isRunning = false
+                self.currentStatus.isModelLoaded = false
+                let st = self.currentStatus
+                DispatchQueue.main.async { self.onStatusUpdate?(st) }
             }
         }
 
@@ -389,15 +393,19 @@ final class TranscriptionEngine {
     private func sendRawCommand(
         _ payload: [String: Any],
         timeout: TimeInterval,
+        first: Bool = false,
         completion: @escaping (Result<[String: Any], Error>) -> Void
     ) {
-        commandQueue.append(QueuedCommand(payload: payload, timeout: timeout, completion: completion))
+        // A retry goes ahead of phrases spoken after it, so they land in the order they were said
+        let job = QueuedCommand(payload: payload, timeout: timeout, completion: completion)
+        if first { commandQueue.insert(job, at: 0) } else { commandQueue.append(job) }
         pumpCommandQueue()
     }
 
     /// Writes the next job only when the worker is free. The timeout starts at that moment.
     private func pumpCommandQueue() {
         guard !suppressPump, !commandInFlight, !commandQueue.isEmpty else { return }
+        if process?.isRunning != true { ensureProcessStarted() }
         guard let stdinHandle, process?.isRunning == true else {
             let waiting = commandQueue
             commandQueue.removeAll()
@@ -515,14 +523,9 @@ final class TranscriptionEngine {
         commandInFlight = false
         let callbacks = pendingCallbacks.values
         pendingCallbacks.removeAll()
-        let queued = commandQueue
-        commandQueue.removeAll()
         let err = NSError(domain: "ShepitWorker", code: -9, userInfo: [NSLocalizedDescriptionKey: reason])
         for cb in callbacks {
             cb(.failure(err))
-        }
-        for job in queued {
-            job.completion(.failure(err))
         }
         suppressPump = false
     }

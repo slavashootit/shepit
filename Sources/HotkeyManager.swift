@@ -15,7 +15,9 @@ final class HotkeyManager {
     // Callbacks
     var onStartPTTRequested: (() -> Void)?
     var onLockHandsFreeRequested: (() -> Void)?
-    var onStopRequested: (() -> Void)?
+    /// `heldMs` is how long the dictation key was physically down, nil when something else stopped the recording
+    var onStopRequested: ((_ heldMs: Double?) -> Void)?
+    private var pttDownUptime: TimeInterval = 0
     var onCancelRequested: (() -> Void)?
     var onSilentAbortRequested: (() -> Void)?
     var onCycleModeRequested: (() -> Void)?
@@ -203,7 +205,9 @@ final class HotkeyManager {
         }
 
         if type == .flagsChanged {
-            handleModifierChange(keyCode: keyCode, activeFlags: event.flags)
+            // The event's own clock: starting the microphone blocks the main thread, so "now" is too late
+            let time = NSEvent(cgEvent: event)?.timestamp ?? ProcessInfo.processInfo.systemUptime
+            handleModifierChange(keyCode: keyCode, activeFlags: event.flags, time: time)
             return false
         } else if type == .keyDown {
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -215,7 +219,7 @@ final class HotkeyManager {
     @discardableResult
     private func processNSEventFallback(_ event: NSEvent) -> Bool {
         if event.type == .flagsChanged {
-            handleModifierChange(keyCode: event.keyCode, activeFlags: event.modifierFlags.cgEventFlags)
+            handleModifierChange(keyCode: event.keyCode, activeFlags: event.modifierFlags.cgEventFlags, time: event.timestamp)
             return false
         } else if event.type == .keyDown {
             return handleKeyDown(keyCode: event.keyCode, activeFlags: event.modifierFlags.cgEventFlags, isRepeat: event.isARepeat)
@@ -229,7 +233,7 @@ final class HotkeyManager {
         ignoreNextModifierUp = true
     }
 
-    private func handleModifierChange(keyCode: UInt16, activeFlags: CGEventFlags) {
+    private func handleModifierChange(keyCode: UInt16, activeFlags: CGEventFlags, time: TimeInterval) {
         let ptt = settings.pushToTalkShortcut
         guard ptt.enabled, ptt.isModifierOnly else { return }
 
@@ -270,10 +274,11 @@ final class HotkeyManager {
                 // Pressing Right Option while hands-free recording is active -> STOP & TRANSCRIBE!
                 ignoreNextModifierUp = true
                 DispatchQueue.main.async { [weak self] in
-                    self?.onStopRequested?()
+                    self?.onStopRequested?(nil)
                 }
             } else {
                 pttDownTime = Date()
+                pttDownUptime = time
                 comboKeyPressedDuringPTT = false
                 ignoreNextModifierUp = false
                 DispatchQueue.main.async { [weak self] in
@@ -289,7 +294,7 @@ final class HotkeyManager {
                 return
             }
 
-            let heldDuration = Date().timeIntervalSince(pttDownTime)
+            let heldDuration = max(0, time - pttDownUptime)
             if settings.pushToTalkTapToggle && heldDuration < 0.28 {
                 // Quick tap -> Lock into Hands-Free recording until tapped again!
                 DispatchQueue.main.async { [weak self] in
@@ -298,7 +303,7 @@ final class HotkeyManager {
             } else {
                 // Held Push-to-Talk -> Stop and transcribe immediately on release!
                 DispatchQueue.main.async { [weak self] in
-                    self?.onStopRequested?()
+                    self?.onStopRequested?(heldDuration * 1000)
                 }
             }
         }
@@ -329,7 +334,7 @@ final class HotkeyManager {
                         // User pressed Option (which started PTT) + Space -> switch seamlessly to Hands-Free!
                         self.onLockHandsFreeRequested?()
                     } else {
-                        self.onStopRequested?()
+                        self.onStopRequested?(nil)
                     }
                 } else {
                     self.onStartPTTRequested?()

@@ -8,12 +8,6 @@ enum SpeechRules {
     static func shouldKeepPhrase(heldMs: Double) -> Bool {
         heldMs >= minimumHoldMs
     }
-
-    /// A quiet clip is an accidental tap only when the KEY was down for under a second.
-    /// The saved file is longer: it also holds the short tail after the key goes up.
-    static func isQuietAccidental(heldMs: Double, peak: Double) -> Bool {
-        heldMs < 1000 && peak < 0.06
-    }
 }
 
 enum PasteRoute: Equatable {
@@ -51,32 +45,5 @@ enum ModelPackage {
 
     static func weightsAreComplete(byteCount: Int64) -> Bool {
         byteCount > minWeightBytes
-    }
-}
-
-enum HistoryListing {
-    /// The window shows every phrase the app has loaded. It does not cut the list at two weeks or five lines.
-    static func shown<T>(_ items: [T]) -> [T] { items }
-}
-
-enum HistoryActions {
-    static func titles(failed: Bool, hasAudio: Bool, hasGroq: Bool, llmPending: Bool, noVoice: Bool) -> [String] {
-        var titles: [String] = []
-        if hasAudio { titles.append("Прослухати") }
-        titles.append("Копіювати")
-        if hasAudio && failed { titles.append("Повторити") }
-        if hasAudio && !failed && hasGroq { titles.append("Groq") }
-        if llmPending && !noVoice { titles.append("Обробити ШІ") }
-        titles.append("Інший режим")
-        titles.append("Видалити")
-        return titles
-    }
-}
-
-enum WorkerTiming {
-    /// The clock for "this took too long" starts when the worker begins the job,
-    /// not while the job is still standing in line behind another phrase.
-    static func timedOut(runningMs: Double, limitMs: Double) -> Bool {
-        runningMs >= limitMs
     }
 }

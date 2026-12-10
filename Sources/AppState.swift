@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ApplicationServices
 import AVFoundation
 import ServiceManagement
 import UniformTypeIdentifiers
@@ -100,6 +101,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private var activeRecordingURL: URL?
     private var targetAppAtStart: NSRunningApplication?
+    private var targetWindowAtStart: AXUIElement?
     private var activeSessionMode: ShepitMode?
     private var activeSessionContext: [String: Any]?
     private var previewTimer: Timer?
@@ -213,8 +215,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         hotkeyManager.onLockHandsFreeRequested = { [weak self] in
             Task { @MainActor in self?.lockHandsFree() }
         }
-        hotkeyManager.onStopRequested = { [weak self] in
-            Task { @MainActor in self?.stopAndTranscribe() }
+        hotkeyManager.onStopRequested = { [weak self] heldMs in
+            Task { @MainActor in self?.stopAndTranscribe(heldMs: heldMs) }
         }
         hotkeyManager.onCancelRequested = { [weak self] in
             Task { @MainActor in self?.requestCancel() }
@@ -400,6 +402,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let front = NSWorkspace.shared.frontmostApplication
         if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
             targetAppAtStart = front
+            targetWindowAtStart = front.flatMap { TextInserter.focusedWindow(of: $0) }
         }
 
         // Pick mode: app-specific override if configured, otherwise active mode
@@ -414,6 +417,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
         // Open the microphone before the slow look at the front window, so the first word is not lost.
         let behind = inflightTranscriptions > 0
+        // Counted from here: opening the microphone is part of the time the user holds the key
+        holdStartedAt = Date()
         do {
             var micUID = settings.selectedMicUID
             if settings.macMicWithBluetooth ?? true,
@@ -445,7 +450,6 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
 
         lastVoiceAt = Date()
-        holdStartedAt = Date()
         sessionPhase = .recording(handsFree: handsFree)
         hotkeyManager.isRecordingActive = true
         hotkeyManager.isHandsFreeLocked = handsFree
@@ -569,7 +573,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         onMenuStateChanged?()
     }
 
-    func stopAndTranscribe() {
+    func stopAndTranscribe(heldMs: Double? = nil) {
         guard case .recording = sessionPhase, !isTailingStop else { return }
         stopLivePreviewTimer()
         cancelConfirmUntil = .distantPast
@@ -577,7 +581,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // but let a new press start the next phrase immediately.
         hotkeyManager.isRecordingActive = false
         hotkeyManager.isHandsFreeLocked = false
-        heldMsForCommit = Date().timeIntervalSince(holdStartedAt ?? Date()) * 1000
+        heldMsForCommit = heldMs ?? Date().timeIntervalSince(holdStartedAt ?? Date()) * 1000
         isTailingStop = true
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isTailingStop else { return }
@@ -624,6 +628,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         onMenuStateChanged?()
 
         let capturedApp = targetAppAtStart
+        let capturedWindow = targetWindowAtStart
         let appName = capturedApp?.localizedName ?? ""
         let appBundle = capturedApp?.bundleIdentifier ?? ""
         let capturedContext = activeSessionContext
@@ -684,7 +689,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     finalText,
                     autoPaste: mode.autoPaste,
                     restorePreviousClipboard: self.settings.restorePreviousClipboard && !self.settings.keepClipboardCopy,
-                    targetApp: capturedApp
+                    targetApp: capturedApp,
+                    targetWindow: capturedWindow
                 ) { [weak self] result in
                     guard let self else { return }
                     let pastedViaAX = result == .pasted
@@ -697,11 +703,15 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                         self.editLearner.watch(pasted: finalText, pid: pid, appName: appName)
                     }
                     let missed = mode.autoPaste && !pastedViaAX
+                    // Without Accessibility nothing can be pasted; otherwise the window just did not come forward
+                    let allowed = TextInserter.isAccessibilityGranted
                     if self.hudMustStay() {
                         if missed {
                             self.statusBannerMessage = windowGone
                                 ? "Фразу збережено в Історії і в буфері. Вікно, куди вона мала вставитись, уже закрите."
-                                : "Фраза в буфері (⌘V). Щоб вставляти самій, увімкніть Доступність."
+                                : (allowed
+                                    ? "Не вдалося повернутися у вікно, тому фраза в буфері (⌘V) і в Історії."
+                                    : "Фраза в буфері (⌘V). Щоб вставляти самій, увімкніть Доступність.")
                         }
                         return
                     }
@@ -711,11 +721,11 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                             icon: "doc.on.clipboard.fill",
                             message: windowGone
                                 ? "У буфері й в Історії. Вікно, куди фраза мала вставитись, уже закрите."
-                                : "У буфері (⌘V) · Увімкніть Доступність для авто-вставки",
+                                : (allowed ? "Не вдалося повернутися у вікно · текст у буфері (⌘V)" : "У буфері (⌘V) · Увімкніть Доступність для авто-вставки"),
                             duration: 2.8,
                             tone: .neutral,
                             onTap: { [weak self] in
-                                self?.onOpenMainWindowRequested?(windowGone ? .history : .configuration)
+                                self?.onOpenMainWindowRequested?(windowGone || allowed ? .history : .configuration)
                             }
                         )
                     } else if let note = Self.offlineNote(for: resp) {

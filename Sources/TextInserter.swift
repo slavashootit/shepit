@@ -90,6 +90,7 @@ enum TextInserter {
         var autoPaste: Bool
         var restore: Bool
         var target: NSRunningApplication?
+        var window: AXUIElement?
         var completion: (InsertResult) -> Void
     }
 
@@ -98,6 +99,60 @@ enum TextInserter {
     /// The clipboard as it was before this burst of phrases. Never a previous phrase.
     private static var savedOriginal: [[NSPasteboard.PasteboardType: Data]]?
     private static var restoreWork: DispatchWorkItem?
+    private static var ourChangeCount = -1
+
+    // MARK: - Returning to the window the phrase was spoken in
+
+    static func focusedWindow(of app: NSRunningApplication) -> AXUIElement? {
+        guard AXIsProcessTrusted() else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let window = value, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        return (window as! AXUIElement)
+    }
+
+    private static func windowClosed(_ window: AXUIElement) -> Bool {
+        var role: CFTypeRef?
+        return AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &role) == .invalidUIElement
+    }
+
+    private static func isInFront(_ job: InsertJob) -> Bool {
+        guard let target = job.target,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return false }
+        // Apps that do not report their windows can only be matched by application
+        guard let wanted = job.window, let current = focusedWindow(of: target) else { return true }
+        return CFEqual(wanted, current)
+    }
+
+    private static func bringForward(_ job: InsertJob) {
+        guard let target = job.target else { return }
+        target.activate()
+        // activate() alone may be refused to a background app; Accessibility is not
+        let element = AXUIElementCreateApplication(target.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        if let window = job.window {
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        }
+    }
+
+    /// Sends ⌘V only once the right window really is in front; gives up after about a second.
+    private static func pasteWhenInFront(job: InsertJob, expectedChangeCount: Int, attemptsLeft: Int) {
+        if isInFront(job) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                pasteKeystroke(job: job, expectedChangeCount: expectedChangeCount)
+            }
+        } else if attemptsLeft > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                pasteWhenInFront(job: job, expectedChangeCount: expectedChangeCount, attemptsLeft: attemptsLeft - 1)
+            }
+        } else {
+            finish(job, .notPasted(windowGone: false), expectedChangeCount: expectedChangeCount)
+        }
+    }
 
     /// Pastes `text` into the window that was in front when the phrase was spoken.
     /// Phrases wait in line, so one phrase is never saved as the "original" clipboard of the next.
@@ -106,6 +161,7 @@ enum TextInserter {
         autoPaste: Bool,
         restorePreviousClipboard: Bool,
         targetApp: NSRunningApplication?,
+        targetWindow: AXUIElement? = nil,
         completion: @escaping (InsertResult) -> Void
     ) {
         let deliver: (InsertResult) -> Void = { result in
@@ -124,6 +180,7 @@ enum TextInserter {
             autoPaste: autoPaste,
             restore: restorePreviousClipboard,
             target: targetApp,
+            window: targetWindow,
             completion: deliver
         )
         let enqueue = {
@@ -140,6 +197,8 @@ enum TextInserter {
         busy = true
         let job = jobs.removeFirst()
         let pb = NSPasteboard.general
+        // The user copied something in between: that is the clipboard to keep, not the older one
+        if pb.changeCount != ourChangeCount { savedOriginal = nil }
         let chainWantsRestore = job.restore || jobs.contains { $0.restore }
         if chainWantsRestore, savedOriginal == nil {
             savedOriginal = snapshotClipboard(pb)
@@ -147,6 +206,7 @@ enum TextInserter {
         pb.clearContents()
         pb.setString(job.text, forType: .string)
         let expectedChangeCount = pb.changeCount
+        ourChangeCount = expectedChangeCount
 
         guard job.autoPaste else {
             finish(job, .pasted, expectedChangeCount: expectedChangeCount)
@@ -158,17 +218,16 @@ enum TextInserter {
         }
 
         let ownBundle = Bundle.main.bundleIdentifier
-        let alive = job.target.map { !$0.isTerminated } ?? false
+        let alive = (job.target.map { !$0.isTerminated } ?? false) && !(job.window.map(windowClosed) ?? false)
         let targetIsUs = job.target?.bundleIdentifier != nil && job.target?.bundleIdentifier == ownBundle
         let route = PasteRules.route(hasTarget: job.target != nil, targetAlive: alive, targetIsUs: targetIsUs)
         switch route {
         case .clipboardOnly:
             finish(job, .notPasted(windowGone: true), expectedChangeCount: expectedChangeCount)
         case .activateThenPaste:
-            job.target?.activate()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                pasteKeystroke(job: job, expectedChangeCount: expectedChangeCount)
-            }
+            // Already there: leave focus alone, so a floating input panel keeps it
+            if !isInFront(job) { bringForward(job) }
+            pasteWhenInFront(job: job, expectedChangeCount: expectedChangeCount, attemptsLeft: 16)
         case .pasteIntoFront:
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
                 pasteKeystroke(job: job, expectedChangeCount: expectedChangeCount)
@@ -193,6 +252,8 @@ enum TextInserter {
     }
 
     private static func finish(_ job: InsertJob, _ result: InsertResult, expectedChangeCount: Int) {
+        // A phrase that was not pasted lives on the clipboard: never overwrite it with the old content
+        if result != .pasted || !job.autoPaste { savedOriginal = nil }
         job.completion(result)
         busy = false
         if jobs.isEmpty {
@@ -210,7 +271,8 @@ enum TextInserter {
         }
         let pb = NSPasteboard.general
         let work = DispatchWorkItem {
-            guard jobs.isEmpty, !busy, pb.changeCount == expectedChangeCount else { return }
+            guard jobs.isEmpty, !busy else { return }
+            guard pb.changeCount == expectedChangeCount else { savedOriginal = nil; return }
             pb.clearContents()
             var restored: [NSPasteboardItem] = []
             for dict in saved {

@@ -391,7 +391,7 @@ struct DeskView: View {
             let start = Calendar.current.startOfDay(for: Date())
             list.insert(DayGroup(key: todayKey, start: start, items: []), at: 0)
         }
-        return HistoryListing.shown(list)
+        return list
     }
 
     private var activeKey: String {
@@ -409,7 +409,7 @@ struct DeskView: View {
     }
 
     private var earlier: [RecordingItem] {
-        HistoryListing.shown(activeItems.filter { $0.id != featured?.id })
+        activeItems.filter { $0.id != featured?.id }
     }
 
     private var permissionNote: String? {
@@ -482,7 +482,7 @@ struct DeskView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(HistoryListing.shown(app.historyItems)) { item in
+                        ForEach(app.historyItems) { item in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(timeFormatter.string(from: item.timestamp))
                                     .font(.system(size: 13))
@@ -550,6 +550,24 @@ struct DeskStatsView: View {
                     stat("Програми", "\(app.stats.appsUsedCount)", app.stats.peakHour.map { String(format: "пік о %02d:00", $0) } ?? "усі вікна")
                 }
                 .padding(.top, 8)
+                // «Зекономлений час» is only honest against the author's own typing speed
+                Stepper(
+                    value: Binding(
+                        get: { app.settings.typingBaselineWPM },
+                        set: { app.settings.typingBaselineWPM = $0; app.reloadStats() }
+                    ),
+                    in: 20...100,
+                    step: 5
+                ) {
+                    Text("Ваша швидкість друку: \(app.settings.typingBaselineWPM) слів/хв")
+                        .font(.system(size: 13))
+                        .foregroundColor(desk.muted)
+                        .monospacedDigit()
+                }
+                Text("Активність за 14 днів")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(desk.muted)
+                DailyActivityChart(app: app, series: app.stats.dailySeries)
                 if !app.stats.topApps.isEmpty {
                     Text("Куди йшов текст")
                         .font(.system(size: 13, weight: .semibold))
