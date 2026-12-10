@@ -119,10 +119,14 @@ final class HUDViewModel: ObservableObject {
     @Published var micSilent: Bool = false
     @Published var toEnglish: Bool = false
 
+    /// A new dictation has started while the previous phrase is still being inserted.
+    @Published var previousStillWorking = false
+
     /// The one line shown over a running recording, if anything needs saying
     var recordingNotice: (icon: String, text: String, color: Color)? {
         if cancelArmed { return ("xmark.circle.fill", "Скасувати запис? Esc ще раз", Theme.danger) }
         if micSilent { return ("mic.slash.fill", "Мікрофон мовчить — перевірте звук", Theme.warning) }
+        if previousStillWorking { return ("circle.fill", "Попередня фраза ще вставляється", Color(red: 0.894, green: 0.694, blue: 0.353)) }
         return nil
     }
     @Published var reduceMotion: Bool = false
@@ -241,6 +245,7 @@ final class FloatingHUDController {
         model.cancelArmed = false
         model.micSilent = false
         model.toEnglish = false
+        model.previousStillWorking = false
         setPhase(.recording(handsFree: handsFree))
         if style == .none {
             hidePanelImmediately()
@@ -545,7 +550,7 @@ struct FloatingHUDView: View {
             if let notice = vm.recordingNotice, case .recording = vm.phase {
                 HStack(spacing: 8) {
                     Image(systemName: notice.icon)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: notice.icon == "circle.fill" ? 7 : 12.5, weight: .semibold))
                         .foregroundColor(notice.color)
                     Text(notice.text)
                         .font(Theme.font(12.5, strong: true))
@@ -709,8 +714,14 @@ struct FloatingHUDView: View {
             .help(handsFree ? "Запис без рук (натисніть, щоб завершити)" : "Йде запис")
             .accessibilityLabel("Завершити запис")
 
-            WaveformBarsView(levels: vm.levels, tint: tint, barCount: 24, height: 22)
-                .frame(width: 138, height: 24)
+            WaveformBarsView(levels: vm.levels, tint: tint, barCount: 18, height: 22)
+                .frame(width: 96, height: 24)
+
+            Text(vm.modeName)
+                .font(Theme.font(13, strong: true))
+                .foregroundColor(.white.opacity(0.94))
+                .lineLimit(1)
+                .frame(maxWidth: 130)
 
             Text(formatElapsed(vm.elapsedSeconds))
                 .font(Theme.digits(12.5))

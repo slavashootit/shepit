@@ -15,6 +15,7 @@ extension SnapshotTool {
         }
         let states: [(String, HUDPhase, Bool, Bool)] = [
             ("recording", .recording(handsFree: false), false, false),
+            ("queue", .recording(handsFree: false), false, false),
             ("handsfree", .recording(handsFree: true), false, false),
             ("recording_offline", .recording(handsFree: false), true, false),
             ("transcribing", .transcribing(label: "Розпізнавання й обробка…"), false, false),
@@ -43,6 +44,8 @@ extension SnapshotTool {
                 vm.cancelArmed = name == "esc_confirm"
                 vm.micSilent = name == "mic_silent"
                 vm.toEnglish = name == "english"
+                vm.modeName = "Чиста думка"
+                vm.previousStillWorking = name == "queue"
                 if style == .classic, name == "recording" { vm.livePreviewText = "… це додаток на диск, мені потрібно змінити там акаунт" }
                 let size = style == .notch ? NSSize(width: 520, height: 96) : NSSize(width: 560, height: 170)
                 render(FloatingHUDView(vm: vm), size: size, dark: true, background: backdrop, to: "\(outDir)/\(style.rawValue)_\(name).png")
