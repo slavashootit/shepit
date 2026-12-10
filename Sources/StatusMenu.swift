@@ -10,11 +10,7 @@ struct StatusMenuView: View {
     @Environment(\.colorScheme) private var scheme
 
     private var desk: DeskPalette { DeskPalette(scheme: scheme) }
-    private var link: Color {
-        scheme == .dark
-            ? Color(red: 0.894, green: 0.694, blue: 0.353)
-            : Color(red: 0.541, green: 0.353, blue: 0.071)
-    }
+    private var link: Color { desk.voice }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -88,7 +84,7 @@ struct StatusMenuView: View {
                             .foregroundColor(desk.fg)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Копія") {
+                        Button("Копіювати") {
                             TextInserter.copyToClipboard(item.text)
                             close()
                         }
@@ -100,32 +96,36 @@ struct StatusMenuView: View {
                 }
             }
 
-            if updater.available != nil || updater.phase == .checking {
-                Button(updateTitle) {
-                    if updater.available != nil { updater.install() } else { Task { await updater.check() } }
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(link)
-                .padding(.top, 12)
+            Button(updateTitle) {
+                if updater.available != nil { updater.install() } else { Task { await updater.check() } }
             }
+            .buttonStyle(.plain)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundColor(link)
+            .padding(.top, 12)
+            .disabled(updater.phase == .checking)
 
             Rectangle().fill(desk.line).frame(height: 1).padding(.top, 14)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 14) {
-                    linkButton("Історія") { open(.history) }
-                    linkButton("Словник") { open(.vocabulary) }
-                    linkButton("Налаштування") { open(.configuration) }
+            HStack(spacing: 14) {
+                linkButton("Історія") { open(.history) }
+                linkButton("Налаштування") { open(.configuration) }
+                linkButton(app.statusMenuFocus == "more" ? "Сховати" : "Ще") {
+                    app.statusMenuFocus = app.statusMenuFocus == "more" ? "" : "more"
                 }
-                HStack(spacing: 14) {
-                    linkButton("Звук") { open(.sound) }
-                    linkButton("Режими") { open(.modes) }
-                    linkButton("Моделі") { open(.models) }
-                    Spacer(minLength: 0)
-                    linkButton("Вийти") { NSApp.terminate(nil) }
-                }
+                Spacer(minLength: 0)
+                linkButton("Вийти") { NSApp.terminate(nil) }
             }
             .padding(.top, 10)
+            if app.statusMenuFocus == "more" {
+                VStack(alignment: .leading, spacing: 8) {
+                    linkButton("Режими") { open(.modes) }
+                    linkButton("Словник") { open(.vocabulary) }
+                    linkButton("Звук") { open(.sound) }
+                    linkButton("Моделі") { open(.models) }
+                    linkButton("Статистика") { open(.stats) }
+                }
+                .padding(.top, 8)
+            }
         }
         .padding(14)
         .frame(width: 300, alignment: .leading)
