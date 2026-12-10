@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Combine
 
 // MARK: - Vector App Icon Renderer (1024x1024 macOS Squircle)
 
@@ -210,7 +209,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupStatusBarItem()
 
         app.onMenuStateChanged = { [weak self] in
-            self?.rebuildStatusMenu()
             self?.updateStatusButtonIcon()
         }
         app.onVoiceLevelChanged = { [weak self] level in
@@ -227,15 +225,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             app.hotkeyManager.stop()
             app.engine.shutdown()
         }
-        updaterObserver = app.updater.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.rebuildStatusMenu() }
-        }
         app.updater.start()
 
         showMainWindow()
     }
 
-    private var updaterObserver: AnyCancellable?
+    private var statusPanel: NSPanel?
+    private var statusHost: NSHostingView<StatusMenuView>?
+    private var outsideMonitor: Any?
+    private var escapeMonitor: Any?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow()
@@ -288,7 +286,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         updateStatusButtonIcon()
-        rebuildStatusMenu()
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(toggleStatusPanel)
+    }
+
+    @objc private func toggleStatusPanel() {
+        if statusPanel?.isVisible == true {
+            hideStatusPanel()
+        } else {
+            showStatusPanel()
+        }
+    }
+
+    private func showStatusPanel() {
+        let app = AppState.shared
+        app.statusMenuFocus = ""
+        let host: NSHostingView<StatusMenuView>
+        if let statusHost {
+            host = statusHost
+        } else {
+            let view = StatusMenuView(app: app, updater: app.updater, close: { [weak self] in
+                self?.hideStatusPanel()
+            }, relayout: { [weak self] in
+                DispatchQueue.main.async { self?.placeStatusPanel() }
+            })
+            host = NSHostingView(rootView: view)
+            host.sizingOptions = [.preferredContentSize]
+            statusHost = host
+        }
+        let panel = statusPanel ?? {
+            let panel = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 360),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.level = .statusBar
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
+            panel.isReleasedWhenClosed = false
+            statusPanel = panel
+            return panel
+        }()
+        panel.contentView = host
+        placeStatusPanel()
+        panel.orderFrontRegardless()
+        DispatchQueue.main.async { [weak self] in
+            self?.watchOutsideClicks()
+        }
+    }
+
+    private func placeStatusPanel() {
+        guard let panel = statusPanel, let host = statusHost else { return }
+        host.layoutSubtreeIfNeeded()
+        let fit = host.fittingSize
+        let size = NSSize(width: 300, height: min(max(fit.height, 180), 640))
+        host.frame.size = size
+        guard let button = statusItem.button, let window = button.window else { return }
+        let anchor = window.convertToScreen(button.frame)
+        var origin = NSPoint(x: anchor.maxX - size.width, y: anchor.minY - size.height - 6)
+        if let screen = window.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            if origin.x < visible.minX + 8 { origin.x = visible.minX + 8 }
+            if origin.y < visible.minY + 8 { origin.y = anchor.maxY + 6 }
+        }
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    }
+
+    private func watchOutsideClicks() {
+        outsideMonitor.map { NSEvent.removeMonitor($0) }
+        escapeMonitor.map { NSEvent.removeMonitor($0) }
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.hideStatusPanel()
+        }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.keyCode == 53 {
+                self?.hideStatusPanel()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func hideStatusPanel() {
+        statusPanel?.orderOut(nil)
+        AppState.shared.statusMenuFocus = ""
+        if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        outsideMonitor = nil
+        escapeMonitor = nil
     }
 
     private var lastGlyphLevel: CGFloat = -1
@@ -317,119 +406,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem?.button?.image = MenuBarGlyph.image(state: .recording, level: stepped)
     }
 
-    private func rebuildStatusMenu() {
-        let app = AppState.shared
-        let menu = NSMenu()
-
-        let recTitle: String
-        switch app.sessionPhase {
-        case .idle: recTitle = "Почати запис"
-        case .recording: recTitle = "Зупинити запис"
-        case .transcribing: recTitle = "Розпізнавання…"
-        }
-        let toggleItem = NSMenuItem(title: recTitle, action: #selector(menuToggleRecording), keyEquivalent: "")
-        toggleItem.target = self
-        menu.addItem(toggleItem)
-
-        let fileItem = NSMenuItem(title: "Розпізнати файл…", action: #selector(menuTranscribeFile), keyEquivalent: "")
-        fileItem.target = self
-        menu.addItem(fileItem)
-
-        let histItem = NSMenuItem(title: "Історія…", action: #selector(menuOpenHistory), keyEquivalent: "")
-        histItem.target = self
-        menu.addItem(histItem)
-
-        // Recent pastes submenu
-        let recentItems = app.recentPastes
-        if !recentItems.isEmpty {
-            let recentSub = NSMenu()
-            for item in recentItems {
-                let preview = item.text.prefix(60) + (item.text.count > 60 ? "…" : "")
-                let mi = NSMenuItem(title: String(preview), action: #selector(menuCopyRecentItem(_:)), keyEquivalent: "")
-                mi.target = self
-                mi.representedObject = item.text
-                recentSub.addItem(mi)
-            }
-            let recentParent = NSMenuItem(title: "Останні репліки", action: nil, keyEquivalent: "")
-            recentParent.submenu = recentSub
-            menu.addItem(recentParent)
-        }
-
-        let setItem = NSMenuItem(title: "Налаштування…", action: #selector(menuOpenSettings), keyEquivalent: ",")
-        setItem.target = self
-        menu.addItem(setItem)
-
-        menu.addItem(.separator())
-
-        // Modes Submenu
-        let modeSub = NSMenu()
-        for m in app.settings.modes {
-            let mi = NSMenuItem(title: m.name, action: #selector(menuSelectMode(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.representedObject = m.id
-            mi.state = (m.id == app.settings.activeModeID) ? .on : .off
-            modeSub.addItem(mi)
-        }
-        let modeParent = NSMenuItem(title: "Режим: \(app.settings.activeMode.name)", action: nil, keyEquivalent: "")
-        modeParent.submenu = modeSub
-        menu.addItem(modeParent)
-
-        // Microphones Submenu (just like screenshot #1: HyperX Quadcast (Default) >)
-        let micSub = NSMenu()
-        let sysDef = NSMenuItem(title: "Системний типовий", action: #selector(menuSelectMic(_:)), keyEquivalent: "")
-        sysDef.target = self
-        sysDef.representedObject = ""
-        sysDef.state = app.settings.selectedMicUID.isEmpty ? .on : .off
-        micSub.addItem(sysDef)
-        micSub.addItem(.separator())
-
-        for dev in app.inputDevices {
-            let title = dev.isDefault ? "\(dev.name) (Типовий)" : dev.name
-            let di = NSMenuItem(title: title, action: #selector(menuSelectMic(_:)), keyEquivalent: "")
-            di.target = self
-            di.representedObject = dev.uid
-            di.state = (app.settings.selectedMicUID == dev.uid) ? .on : .off
-            micSub.addItem(di)
-        }
-        let micParent = NSMenuItem(title: app.currentMicrophoneDisplayName, action: nil, keyEquivalent: "")
-        micParent.submenu = micSub
-        menu.addItem(micParent)
-
-        menu.addItem(.separator())
-
-        let dashItem = NSMenuItem(title: "Відкрити «Шепіт»", action: #selector(menuOpenHome), keyEquivalent: "")
-        dashItem.target = self
-        menu.addItem(dashItem)
-
-        let restartEngineItem = NSMenuItem(title: "Перезапустити MLX-воркер", action: #selector(menuRestartWorker), keyEquivalent: "")
-        restartEngineItem.target = self
-        menu.addItem(restartEngineItem)
-
-        menu.addItem(.separator())
-
-        let updater = app.updater
-        if let release = updater.available {
-            let title: String
-            if case .installing(let text) = updater.phase { title = text } else { title = "Оновити до \(release.version)" }
-            let upItem = NSMenuItem(title: "⬆︎ Є оновлення · \(title)", action: #selector(menuInstallUpdate), keyEquivalent: "")
-            upItem.target = self
-            menu.addItem(upItem)
-        } else {
-            let checkItem = NSMenuItem(title: updater.phase == .checking ? "Перевіряю оновлення…" : "Перевірити оновлення",
-                                       action: #selector(menuCheckUpdates), keyEquivalent: "")
-            checkItem.target = self
-            menu.addItem(checkItem)
-        }
-
-        let verItem = NSMenuItem(title: "Шепіт \(Updater.current) · Apple Silicon", action: nil, keyEquivalent: "")
-        verItem.isEnabled = false
-        menu.addItem(verItem)
-
-        let quitItem = NSMenuItem(title: "Вийти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quitItem)
-
-        statusItem?.menu = menu
-    }
 
     // MARK: - Standard macOS App Menu (Enables Cmd+C/V/X/A in TextFields + Cmd+, / Cmd+W / Cmd+Q)
 
@@ -495,13 +471,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Menu Actions
 
-    @objc private func menuInstallUpdate() {
-        AppState.shared.updater.install()
-    }
-
-    @objc private func menuCheckUpdates() {
-        Task { await AppState.shared.updater.check() }
-    }
 
     @objc private func menuToggleRecording() {
         AppState.shared.toggleRecordingFromMenuOrButton()
@@ -526,29 +495,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showMainWindow()
     }
 
-    @objc private func menuRestartWorker() {
-        AppState.shared.engine.restartWorker()
-    }
-
-    @objc private func menuSelectMode(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? String {
-            AppState.shared.settings.activeModeID = id
-            rebuildStatusMenu()
-        }
-    }
-
-    @objc private func menuSelectMic(_ sender: NSMenuItem) {
-        if let uid = sender.representedObject as? String {
-            AppState.shared.settings.selectedMicUID = uid
-            rebuildStatusMenu()
-        }
-    }
-
-    @objc private func menuCopyRecentItem(_ sender: NSMenuItem) {
-        if let text = sender.representedObject as? String {
-            TextInserter.copyToClipboard(text)
-        }
-    }
 }
 
 // MARK: - Entry Point

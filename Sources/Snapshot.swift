@@ -55,6 +55,13 @@ enum SnapshotTool {
                 let name = "\(section.rawValue)_\(dark ? "dark" : "light").png"
                 render(MainDashboardView(app: app), size: NSSize(width: 960, height: 650), dark: dark, to: "\(outDir)/\(name)")
             }
+            app.historySearch = ""
+            app.selectedSection = .home
+            app.reloadHistory()
+            let menuBg = dark
+                ? NSColor(calibratedRed: 0.078, green: 0.071, blue: 0.055, alpha: 1)
+                : NSColor(calibratedRed: 0.957, green: 0.937, blue: 0.902, alpha: 1)
+            render(StatusMenuView(app: app, updater: app.updater), size: NSSize(width: 300, height: 480), dark: dark, background: menuBg, to: "\(outDir)/menu_\(dark ? "dark" : "light").png")
         }
     }
 
