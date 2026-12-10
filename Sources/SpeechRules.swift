@@ -39,6 +39,21 @@ enum PasteRules {
     }
 }
 
+enum ModelPackage {
+    static let minWeightBytes: Int64 = 1_100_000_000
+
+    static func configIsUsable(_ data: Data) -> Bool {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], !obj.isEmpty else {
+            return false
+        }
+        return true
+    }
+
+    static func weightsAreComplete(byteCount: Int64) -> Bool {
+        byteCount > minWeightBytes
+    }
+}
+
 enum HistoryListing {
     /// The window shows every phrase the app has loaded. It does not cut the list at two weeks or five lines.
     static func shown<T>(_ items: [T]) -> [T] { items }

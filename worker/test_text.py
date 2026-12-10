@@ -44,6 +44,9 @@ class TextTests(unittest.TestCase):
             )
         )
 
+    def test_a_partial_ultra_file_does_not_count_as_ready(self):
+        self.assertFalse(worker.ultra_ready("/no/such/folder"))
+
     def test_quiet_blip_uses_key_hold_not_the_longer_file(self):
         # 0.2 s on the key, plus the tail, makes a 0.5 s file. The blip clock stays at 0.2 s.
         self.assertAlmostEqual(worker.blip_seconds(200, 0.5), 0.2)

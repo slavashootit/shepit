@@ -53,10 +53,27 @@ except Exception:
     mx = None
     np = None
 
-# Parakeet Ultra (a fine-tune of v3, same size class and speed) is used when its folder is there; v3 otherwise
+# Parakeet Ultra is used only when its weights are complete and its config is real JSON.
+# A half-downloaded file must not hide a working v3.
 _MODELS_ROOT = os.path.expanduser("~/.local/share/models")
 _ULTRA_DIR = os.path.join(_MODELS_ROOT, "parakeet-ultra-mlx-fp16")
-if os.path.isfile(os.path.join(_ULTRA_DIR, "model.safetensors")):
+_ULTRA_MIN_BYTES = 1_100_000_000
+
+
+def ultra_ready(folder: str) -> bool:
+    weights = os.path.join(folder, "model.safetensors")
+    config = os.path.join(folder, "config.json")
+    try:
+        if not os.path.isfile(weights) or os.path.getsize(weights) <= _ULTRA_MIN_BYTES:
+            return False
+        with open(config, encoding="utf-8") as handle:
+            parsed = json.load(handle)
+        return isinstance(parsed, dict) and bool(parsed)
+    except Exception:
+        return False
+
+
+if ultra_ready(_ULTRA_DIR):
     DEFAULT_MODEL_DIR, MODEL_NAME = _ULTRA_DIR, "Parakeet Ultra"
 else:
     DEFAULT_MODEL_DIR, MODEL_NAME = os.path.join(_MODELS_ROOT, "parakeet-tdt-0.6b-v3"), "Parakeet v3"

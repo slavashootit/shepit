@@ -61,6 +61,10 @@ struct RuleTests {
         let failed = HistoryActions.titles(failed: true, hasAudio: true, hasGroq: true, llmPending: false, noVoice: false)
         RuleCheck.expect(failed.contains("Повторити"), "a failed recording can be tried again")
         RuleCheck.expect(failed.contains("Інший режим"), "the recorded mode stays next to the other-mode action")
+        RuleCheck.expect(ModelPackage.configIsUsable(Data("{\"model\":1}".utf8)), "a real config file is accepted")
+        RuleCheck.expect(!ModelPackage.configIsUsable(Data("not json".utf8)), "an error page is not a config")
+        RuleCheck.expect(!ModelPackage.weightsAreComplete(byteCount: 1000), "a short download is not a model")
+        RuleCheck.expect(ModelPackage.weightsAreComplete(byteCount: ModelPackage.minWeightBytes + 1), "a full weight file is a model")
         let pending = HistoryActions.titles(failed: false, hasAudio: true, hasGroq: false, llmPending: true, noVoice: false)
         RuleCheck.expect(pending.contains("Обробити ШІ"), "a phrase waiting for AI can still be processed")
 

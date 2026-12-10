@@ -1339,40 +1339,65 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 }
             }
 
-            let modelDir = home.appendingPathComponent(".local/share/models/parakeet-ultra-mlx-fp16", isDirectory: true)
-            try? FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-
+            let modelsRoot = home.appendingPathComponent(".local/share/models", isDirectory: true)
+            let modelDir = modelsRoot.appendingPathComponent("parakeet-ultra-mlx-fp16", isDirectory: true)
+            let stageDir = modelsRoot.appendingPathComponent(".parakeet-ultra-staging", isDirectory: true)
             let configDest = modelDir.appendingPathComponent("config.json")
-            let vocabDest = modelDir.appendingPathComponent("vocab.txt")
             let weightsDest = modelDir.appendingPathComponent("model.safetensors")
 
-            Task { @MainActor in
-                self?.modelInstallProgress = 0.16
-                self?.modelInstallStage = "Крок 2/3 · Завантаження конфігурації моделі…"
-            }
-
-            if !FileManager.default.fileExists(atPath: configDest.path) {
-                if let cfgURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/config.json"),
-                   let cfgData = try? Data(contentsOf: cfgURL) {
-                    try? cfgData.write(to: configDest, options: .atomic)
-                }
-            }
-            if !FileManager.default.fileExists(atPath: vocabDest.path) {
-                if let vocabURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/vocab.txt"),
-                   let vocabData = try? Data(contentsOf: vocabURL) {
-                    try? vocabData.write(to: vocabDest, options: .atomic)
-                }
-            }
-
             let existingSize = (try? FileManager.default.attributesOfItem(atPath: weightsDest.path)[.size] as? Int64) ?? 0
-            if existingSize > 1_100_000_000 {
+            let existingConfig = (try? Data(contentsOf: configDest)) ?? Data()
+            if ModelPackage.weightsAreComplete(byteCount: existingSize), ModelPackage.configIsUsable(existingConfig) {
                 Task { @MainActor in
                     self?.finishModelInstallation()
                 }
                 return
             }
 
-            guard let weightsURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/model.safetensors") else {
+            try? FileManager.default.removeItem(at: stageDir)
+            try? FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            let stageConfig = stageDir.appendingPathComponent("config.json")
+            let stageVocab = stageDir.appendingPathComponent("vocab.txt")
+            let stageWeights = stageDir.appendingPathComponent("model.safetensors")
+
+            let failInstall = { (message: String) in
+                try? FileManager.default.removeItem(at: stageDir)
+                Task { @MainActor in
+                    self?.downloadProgressObs?.invalidate()
+                    self?.downloadProgressObs = nil
+                    self?.isInstallingModel = false
+                    self?.modelInstallStage = ""
+                    self?.statusBannerMessage = message
+                }
+            }
+
+            Task { @MainActor in
+                self?.modelInstallProgress = 0.16
+                self?.modelInstallStage = "Крок 2/3 · Завантаження конфігурації моделі…"
+            }
+
+            guard let cfgURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/config.json"),
+                  let vocabURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/vocab.txt"),
+                  let weightsURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/model.safetensors") else {
+                failInstall("Помилка адреси моделі.")
+                return
+            }
+
+            do {
+                let cfgStatus = try Self.downloadFile(from: cfgURL, to: stageConfig)
+                let cfgData = (try? Data(contentsOf: stageConfig)) ?? Data()
+                guard cfgStatus == 200, ModelPackage.configIsUsable(cfgData) else {
+                    failInstall("Конфігурацію моделі не вдалося завантажити (код \(cfgStatus)). Робоча модель лишилась на місці.")
+                    return
+                }
+                let vocabStatus = try Self.downloadFile(from: vocabURL, to: stageVocab)
+                let vocabSize = (try? FileManager.default.attributesOfItem(atPath: stageVocab.path)[.size] as? Int64) ?? 0
+                guard vocabStatus == 200, vocabSize > 100 else {
+                    failInstall("Словник моделі не вдалося завантажити (код \(vocabStatus)). Робоча модель лишилась на місці.")
+                    return
+                }
+            } catch {
+                failInstall("Помилка завантаження моделі: \(error.localizedDescription). Робоча модель лишилась на місці.")
                 return
             }
 
@@ -1381,34 +1406,55 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 self.modelInstallProgress = 0.18
                 self.modelInstallStage = "Крок 2/3 · Завантаження Parakeet Ultra (0%)…"
 
-                let task = URLSession.shared.downloadTask(with: weightsURL) { [weak self] tempURL, _, err in
+                let task = URLSession.shared.downloadTask(with: weightsURL) { [weak self] tempURL, response, err in
                     guard let self else { return }
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if let err {
+                        try? FileManager.default.removeItem(at: stageDir)
                         Task { @MainActor in
                             self.downloadProgressObs?.invalidate()
                             self.downloadProgressObs = nil
                             self.isInstallingModel = false
                             self.modelInstallStage = ""
-                            self.statusBannerMessage = "Помилка завантаження моделі: \(err.localizedDescription)"
+                            self.statusBannerMessage = "Помилка завантаження моделі: \(err.localizedDescription). Робоча модель лишилась на місці."
                         }
                         return
                     }
-                    guard let tempURL else { return }
-                    do {
-                        if FileManager.default.fileExists(atPath: weightsDest.path) {
-                            try? FileManager.default.removeItem(at: weightsDest)
+                    guard let tempURL, status == 200 else {
+                        try? FileManager.default.removeItem(at: stageDir)
+                        Task { @MainActor in
+                            self.downloadProgressObs?.invalidate()
+                            self.downloadProgressObs = nil
+                            self.isInstallingModel = false
+                            self.modelInstallStage = ""
+                            self.statusBannerMessage = "Модель не завантажилась (код \(status)). Робоча модель лишилась на місці."
                         }
-                        try FileManager.default.moveItem(at: tempURL, to: weightsDest)
+                        return
+                    }
+                    do {
+                        try? FileManager.default.removeItem(at: stageWeights)
+                        try FileManager.default.copyItem(at: tempURL, to: stageWeights)
+                        let size = (try? FileManager.default.attributesOfItem(atPath: stageWeights.path)[.size] as? Int64) ?? 0
+                        guard ModelPackage.weightsAreComplete(byteCount: size) else {
+                            try? FileManager.default.removeItem(at: stageDir)
+                            throw NSError(domain: "ShepitModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "файл закороткий"])
+                        }
+                        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+                        try Self.replaceFile(stageConfig, at: configDest)
+                        try Self.replaceFile(stageVocab, at: modelDir.appendingPathComponent("vocab.txt"))
+                        try Self.replaceFile(stageWeights, at: weightsDest)
+                        try? FileManager.default.removeItem(at: stageDir)
                         Task { @MainActor in
                             self.finishModelInstallation()
                         }
                     } catch {
+                        try? FileManager.default.removeItem(at: stageDir)
                         Task { @MainActor in
                             self.downloadProgressObs?.invalidate()
                             self.downloadProgressObs = nil
                             self.isInstallingModel = false
                             self.modelInstallStage = ""
-                            self.statusBannerMessage = "Помилка збереження моделі: \(error.localizedDescription)"
+                            self.statusBannerMessage = "Помилка збереження моделі: \(error.localizedDescription). Робоча модель лишилась на місці."
                         }
                     }
                 }
@@ -1426,6 +1472,41 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 self.activeDownloadTask = task
                 task.resume()
             }
+        }
+    }
+
+    /// Downloads into `dest` and returns the HTTP status. A failed status does not touch the live model folder.
+    nonisolated private static func downloadFile(from url: URL, to dest: URL) throws -> Int {
+        let sem = DispatchSemaphore(value: 0)
+        var status = 0
+        var failure: Error?
+        let task = URLSession.shared.downloadTask(with: url) { temp, response, err in
+            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let err {
+                failure = err
+            } else if let temp {
+                do {
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.copyItem(at: temp, to: dest)
+                } catch {
+                    failure = error
+                }
+            } else {
+                failure = NSError(domain: "ShepitModel", code: -2, userInfo: [NSLocalizedDescriptionKey: "порожня відповідь"])
+            }
+            sem.signal()
+        }
+        task.resume()
+        sem.wait()
+        if let failure { throw failure }
+        return status
+    }
+
+    nonisolated private static func replaceFile(_ source: URL, at dest: URL) throws {
+        if FileManager.default.fileExists(atPath: dest.path) {
+            _ = try FileManager.default.replaceItemAt(dest, withItemAt: source)
+        } else {
+            try FileManager.default.moveItem(at: source, to: dest)
         }
     }
 
