@@ -271,8 +271,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         AppState.shared.reloadStats()
         AppState.shared.reloadHistory()
+        // Dock icon only while the window is open
+        NSApp.setActivationPolicy(.regular)
         mainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === mainWindow else { return }
+        // Red cross: hide from Dock, keep running in the menu bar
+        NSApp.setActivationPolicy(.accessory)
     }
 
     // MARK: - Menu Bar Status Item

@@ -436,6 +436,21 @@ struct SoundSectionView: View {
 
                             Divider().opacity(0.25)
 
+                            Toggle(isOn: Binding(
+                                get: { app.settings.macMicWithBluetooth ?? true },
+                                set: { app.settings.macMicWithBluetooth = $0 }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("З Bluetooth-навушниками писати з мікрофона Мака")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                    Text("Мікрофон навушників вмикається 1–2 с і з'їдає початок фрази; мікрофон Мака стартує миттєво й не псує звук музики")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+
+                            Divider().opacity(0.25)
+
                             Toggle(isOn: $app.settings.autoGain) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Автоматично підсилювати тихий голос")

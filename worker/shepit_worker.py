@@ -59,6 +59,37 @@ LATIN_RE = re.compile(r"[A-Za-z]")
 CYR_RE = re.compile(r"[А-Яа-яІіЇїЄєҐґЁёЫыЭэЪъ]")
 UK_SPEC_RE = re.compile(r"[ІіЇїЄєҐґ]")
 RU_ONLY_RE = re.compile(r"[ЁёЫыЭэЪъ]")
+# Common Russian words spelled without ы/э/ъ/ё: Parakeet slips into them on Ukrainian speech.
+RU_WORDS = {
+    "и", "или", "что", "чтобы", "это", "этот", "эта", "эти", "как", "нет", "еще", "ещё",
+    "он", "она", "оно", "они", "его", "ее", "её", "мне", "меня", "тебя", "нам", "вам",
+    "сейчас", "тоже", "только", "очень", "хорошо", "сегодня", "завтра", "вчера", "когда",
+    "где", "куда", "почему", "потому", "сделать", "делать", "надо", "нужно", "можно",
+    "вообще", "конечно", "спасибо", "пожалуйста", "здесь", "теперь", "было", "будет",
+    "пять", "шесть", "семь", "восемь", "девять", "десять", "сколько",
+    "проверка", "проверяем", "проверить", "проверю", "понял", "поняла", "понятно",
+    "говорю", "говорит", "смотри", "слушай", "давайте", "привет", "пока", "всё", "все",
+    "снова", "опять", "сразу", "потом", "тогда", "так", "вот",
+}
+# "так"/"вот"/"все"/"пока" are also Ukrainian or ambiguous — only counted together with a stronger marker.
+RU_WEAK = {"так", "вот", "все", "пока", "и"}
+
+
+def russian_markers(tokens: list[str]) -> int:
+    strong = 0
+    weak = 0
+    for t in tokens:
+        low = t.lower().strip(".,!?…:;«»\"'()—–-")
+        if not low:
+            continue
+        if RU_ONLY_RE.search(low):
+            strong += 1
+        elif low in RU_WORDS:
+            if low in RU_WEAK:
+                weak += 1
+            else:
+                strong += 1
+    return strong + (weak if strong else 0)
 
 HALLUCINATION_PATTERNS = [
     re.compile(p, re.IGNORECASE)
@@ -369,9 +400,10 @@ def detect_language_hint(words: list[dict], requested_lang: str) -> str:
     cyr_chars = len(CYR_RE.findall(joined))
     lat_chars = len(LATIN_RE.findall(joined))
     if cyr_chars >= lat_chars and cyr_chars > 0:
-        if UK_SPEC_RE.search(joined) or not RU_ONLY_RE.search(joined):
-            return "uk"
-        return "ru"
+        # Ukrainian-first: in "auto" Cyrillic is always checked as Ukrainian. Parakeet often renders
+        # Ukrainian speech with Russian spelling; asking Groq for "ru" would only confirm the mistake.
+        # Russian dictation stays possible by setting the mode language to "ru" explicitly.
+        return "uk"
     if lat_chars > 0:
         return "en"
     return "uk"
@@ -394,7 +426,7 @@ def find_suspicious_windows(words: list[dict], lang_hint: str, conf_thresh: floa
             flagged_indices.add(i)
         elif mostly_cyrillic and lang_hint in ("uk", "ru") and re.fullmatch(r"[a-z][a-z']*", token):
             flagged_indices.add(i)
-        if lang_hint == "uk" and RU_ONLY_RE.search(token):
+        if lang_hint == "uk" and russian_markers([token]):
             flagged_indices.add(i)
         if mostly_cyrillic and len(token) >= 2 and re.fullmatch(r"[А-ЯІЇЄҐ]{2,}", token):
             flagged_indices.add(i)
@@ -967,6 +999,13 @@ class ParakeetWorker:
         )
         if not has_voice:
             return no_voice(duration_sec)
+
+        # A short, quiet blip (key brush, breath, mic click) makes Parakeet hallucinate
+        # phrases like "And more." Real speech in our history peaks ≥ 0.1; these blips ~0.04.
+        if duration_sec < 1.0 and raw_samples.size:
+            raw_peak = float(np.max(np.abs(raw_samples - float(np.mean(raw_samples)))))
+            if raw_peak < 0.06:
+                return no_voice(duration_sec)
 
         groq_assisted = False
         engine_used = "Parakeet v3"

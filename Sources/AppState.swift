@@ -356,7 +356,15 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         MediaPlaybackController.shared.beginRecording(behavior: settings.playbackBehavior)
 
         do {
-            let wavURL = try recorder.startRecording(preferredUID: settings.selectedMicUID)
+            // Bluetooth headset mics need 1–2 s to wake up (and drop music to phone quality),
+            // so short dictations come out empty — record from the Mac's own mic instead.
+            var micUID = settings.selectedMicUID
+            if settings.macMicWithBluetooth ?? true,
+               AudioRecorder.isBluetooth(AudioRecorder.resolveInputDevice(preferredUID: micUID)),
+               let builtIn = AudioRecorder.builtInMicUID() {
+                micUID = builtIn
+            }
+            let wavURL = try recorder.startRecording(preferredUID: micUID)
             activeRecordingURL = wavURL
             lastVoiceAt = Date()
             sessionPhase = .recording(handsFree: handsFree)
@@ -416,7 +424,12 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             if let wavURL { try? FileManager.default.removeItem(at: wavURL) }
             sessionPhase = .idle
             MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
-            hud.hide()
+            if wavURL == nil && durationMs >= 220 {
+                // Held long enough, but the microphone gave no audio (Bluetooth headsets wake up ~1 s)
+                hud.showToast(style: settings.recordingWindowStyle, icon: "mic.slash.fill", message: "Мікрофон не встиг увімкнутися — спробуйте ще раз", isWarning: true, duration: 2.6)
+            } else {
+                hud.hide()
+            }
             onMenuStateChanged?()
             return
         }

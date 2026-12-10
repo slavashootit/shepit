@@ -392,6 +392,8 @@ struct ShepitSettings: Codable, Equatable {
     var allowAnyOptionForPTT: Bool = false
 
     var selectedMicUID: String = "" // "" = System Default
+    /// nil = on. Optional so settings.json written by older builds still decodes.
+    var macMicWithBluetooth: Bool? = nil
 
     var autoGain: Bool = true
     var silenceRemoval: Bool = true

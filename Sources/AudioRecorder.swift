@@ -2,9 +2,13 @@ import Foundation
 import AVFoundation
 import CoreAudio
 import AudioToolbox
+import CoreMedia
 
 final class AudioRecorder {
-    private var engine: AVAudioEngine?
+    private var session: AVCaptureSession?
+    private var captureSink: CaptureSink?
+    private let captureQueue = DispatchQueue(label: "ua.slava.shepit.capture", qos: .userInteractive)
+    private var pendingLevelSamples: [Int16] = []
     private let sampleLock = NSLock()
     private var recordedSamples16k: [Int16] = []
     private var isCapturing = false
@@ -12,7 +16,10 @@ final class AudioRecorder {
     private var currentWAVURL: URL?
     private var flushTimer: DispatchSourceTimer?
     private var watchdogWorkItem: DispatchWorkItem?
-    private var didAttemptRecovery = false
+    private var recoveryAttempts = 0
+    private var configRestarts = 0
+    private var activeUID = ""
+    private var configObserver: NSObjectProtocol?
 
     var onWaveformUpdate: (([CGFloat], TimeInterval) -> Void)?
     var onDevicesChanged: (() -> Void)?
@@ -95,6 +102,63 @@ final class AudioRecorder {
         return unwrapped as String
     }
 
+    /// The device a recording will actually use: the preferred one if connected, else system default.
+    static func resolveInputDevice(preferredUID: String) -> AudioDeviceID {
+        let devices = listInputDevices()
+        if !preferredUID.isEmpty, let m = devices.first(where: { $0.uid == preferredUID }) { return m.id }
+        return devices.first(where: { $0.isDefault })?.id ?? 0
+    }
+
+    private static func transportType(_ deviceID: AudioDeviceID) -> UInt32 {
+        guard deviceID != 0 else { return 0 }
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        AudioObjectGetPropertyData(deviceID, &addr, 0, nil, &size, &value)
+        return value
+    }
+
+    static func isBluetooth(_ deviceID: AudioDeviceID) -> Bool {
+        let t = transportType(deviceID)
+        return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    static func builtInMicUID() -> String? {
+        listInputDevices().first(where: { transportType($0.id) == kAudioDeviceTransportTypeBuiltIn })?.uid
+    }
+
+    // MARK: - Diagnostics log (~/Library/Application Support/Shepit/audio.log)
+
+    private static let logQueue = DispatchQueue(label: "ua.slava.shepit.audiolog")
+    private static let logStamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return f
+    }()
+
+    static func log(_ message: String) {
+        let line = "\(logStamp.string(from: Date())) \(message)\n"
+        logQueue.async {
+            guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("Shepit", isDirectory: true) else { return }
+            let url = dir.appendingPathComponent("audio.log")
+            if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 300_000 {
+                try? FileManager.default.removeItem(at: url)
+            }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(Data(line.utf8))
+                try? handle.close()
+            } else {
+                try? Data(line.utf8).write(to: url)
+            }
+        }
+    }
+
     private func registerDeviceListeners() {
         let sysObj = AudioObjectID(kAudioObjectSystemObject)
         var devsAddr = AudioObjectPropertyAddress(
@@ -131,6 +195,11 @@ final class AudioRecorder {
     }
 
     // MARK: - Recording Lifecycle
+    //
+    // Capture goes through AVCaptureSession, not AVAudioEngine: the engine's input node reports
+    // the *default* device's format even after another device is selected (tap never fires, or the
+    // app crashes on restart) — exactly what happens with Bluetooth headphones connected.
+    // AVCaptureSession opens the chosen device directly and hands us 16 kHz mono PCM16.
 
     func startRecording(preferredUID: String) throws -> URL {
         stopEngineOnly()
@@ -141,7 +210,9 @@ final class AudioRecorder {
         sampleLock.unlock()
 
         rollingBands = Array(repeating: 0.08, count: 28)
-        didAttemptRecovery = false
+        recoveryAttempts = 0
+        configRestarts = 0
+        activeUID = preferredUID
         isCapturing = true
         startTime = Date()
 
@@ -160,59 +231,93 @@ final class AudioRecorder {
         timer.resume()
         flushTimer = timer
 
-        // Anti-zombie USB mic watchdog after sleep/wake
+        scheduleWatchdog()
+        return url
+    }
+
+    /// Anti-zombie watchdog. A USB mic that hangs after sleep is detected in 0.8 s.
+    /// Bluetooth headsets need 1–3 s to switch into headset mode and start with silence,
+    /// so they get a longer grace period and silence alone is not treated as a failure.
+    private func scheduleWatchdog() {
+        watchdogWorkItem?.cancel()
+        let bluetooth = Self.isBluetooth(Self.resolveInputDevice(preferredUID: activeUID))
         let wd = DispatchWorkItem { [weak self] in
-            guard let self, self.isCapturing, !self.didAttemptRecovery else { return }
+            guard let self, self.isCapturing, self.recoveryAttempts < 3 else { return }
             self.sampleLock.lock()
             let count = self.recordedSamples16k.count
             let nonZero = self.recordedSamples16k.prefix(4000).contains { $0 != 0 }
             self.sampleLock.unlock()
 
-            if count < 100 || !nonZero {
-                self.didAttemptRecovery = true
-                try? self.setupAndStartEngine(preferredUID: "")
+            guard count < 100 || (!bluetooth && !nonZero) else { return }
+            self.recoveryAttempts += 1
+            // 1st retry: same device again (BT) or system default (USB zombie);
+            // 2nd: system default; 3rd: built-in mic as the last resort.
+            let nextUID: String
+            switch self.recoveryAttempts {
+            case 1: nextUID = bluetooth ? self.activeUID : ""
+            case 2: nextUID = ""
+            default: nextUID = Self.builtInMicUID() ?? ""
             }
+            Self.log("watchdog: samples=\(count) nonZero=\(nonZero) bt=\(bluetooth) → retry #\(self.recoveryAttempts) uid='\(nextUID)'")
+            self.activeUID = nextUID
+            do { try self.setupAndStartEngine(preferredUID: nextUID) }
+            catch { Self.log("watchdog retry failed: \(error.localizedDescription)") }
+            self.scheduleWatchdog()
         }
         watchdogWorkItem = wd
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: wd)
-
-        return url
+        DispatchQueue.main.asyncAfter(deadline: .now() + (bluetooth ? 2.5 : 0.8), execute: wd)
     }
 
     private func setupAndStartEngine(preferredUID: String) throws {
         stopEngineInstance()
 
-        let newEngine = AVAudioEngine()
-        let inputNode = newEngine.inputNode
+        let unavailable = NSError(domain: "ShepitAudio", code: -1, userInfo: [NSLocalizedDescriptionKey: "Мікрофон тимчасово недоступний"])
 
-        if !preferredUID.isEmpty,
-           let matched = Self.listInputDevices().first(where: { $0.uid == preferredUID }),
-           let audioUnit = inputNode.audioUnit {
-            var devID = matched.id
-            AudioUnitSetProperty(
-                audioUnit,
-                kAudioOutputUnitProperty_CurrentDevice,
-                kAudioUnitScope_Global,
-                0,
-                &devID,
-                UInt32(MemoryLayout<AudioDeviceID>.size)
-            )
+        var device: AVCaptureDevice?
+        if !preferredUID.isEmpty {
+            device = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
+            ).devices.first(where: { $0.uniqueID == preferredUID })
         }
+        if device == nil { device = AVCaptureDevice.default(for: .audio) }
+        guard let device else { throw unavailable }
 
-        let hwFormat = inputNode.outputFormat(forBus: 0)
-        guard hwFormat.sampleRate > 0 && hwFormat.channelCount > 0 else {
-            throw NSError(domain: "ShepitAudio", code: -1, userInfo: [NSLocalizedDescriptionKey: "Мікрофон тимчасово недоступний"])
+        let newSession = AVCaptureSession()
+        let input = try AVCaptureDeviceInput(device: device)
+        guard newSession.canAddInput(input) else { throw unavailable }
+        newSession.addInput(input)
+
+        let output = AVCaptureAudioDataOutput()
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 16_000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        let sink = CaptureSink { [weak self] samples in self?.processSamples(samples) }
+        output.setSampleBufferDelegate(sink, queue: captureQueue)
+        guard newSession.canAddOutput(output) else { throw unavailable }
+        newSession.addOutput(output)
+
+        newSession.startRunning()
+        guard newSession.isRunning else { throw unavailable }
+        session = newSession
+        captureSink = sink
+        Self.log("capture started device='\(device.localizedName)' uid='\(device.uniqueID)'")
+
+        configObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.runtimeErrorNotification, object: newSession, queue: .main
+        ) { [weak self] note in
+            guard let self, self.isCapturing, self.session === newSession, self.configRestarts < 3 else { return }
+            self.configRestarts += 1
+            let reason = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "?"
+            Self.log("capture runtime error (\(reason)) → restart #\(self.configRestarts)")
+            do { try self.setupAndStartEngine(preferredUID: self.activeUID) }
+            catch { Self.log("restart after runtime error failed: \(error.localizedDescription)") }
         }
-
-        let srcRate = hwFormat.sampleRate
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
-            self?.processAudioBuffer(buffer, sourceSampleRate: srcRate)
-        }
-
-        newEngine.prepare()
-        try newEngine.start()
-        engine = newEngine
     }
 
     func stopRecording() -> (wavURL: URL?, durationMs: Double) {
@@ -228,6 +333,17 @@ final class AudioRecorder {
             elapsedMs = Date().timeIntervalSince(st) * 1000.0
         } else {
             elapsedMs = 0
+        }
+
+        sampleLock.lock()
+        let sampleCount = recordedSamples16k.count
+        sampleLock.unlock()
+        Self.log("stop: \(Int(elapsedMs)) ms, samples=\(sampleCount)")
+
+        // The microphone never delivered audio — there is no file to transcribe.
+        guard sampleCount > 0 else {
+            currentWAVURL = nil
+            return (nil, elapsedMs)
         }
 
         flushCurrentWAV()
@@ -258,64 +374,40 @@ final class AudioRecorder {
     }
 
     private func stopEngineInstance() {
-        if let eng = engine {
-            eng.inputNode.removeTap(onBus: 0)
-            eng.stop()
-            engine = nil
+        if let obs = configObserver {
+            NotificationCenter.default.removeObserver(obs)
+            configObserver = nil
         }
+        if let s = session {
+            s.stopRunning()
+            session = nil
+        }
+        captureSink = nil
+        pendingLevelSamples.removeAll(keepingCapacity: true)
     }
 
-    // MARK: - Real-time Resampling (any rate -> 16 kHz mono PCM16) & Waveform
+    // MARK: - Incoming 16 kHz mono PCM16 & Waveform (capture queue)
 
-    private func processAudioBuffer(_ buffer: AVAudioPCMBuffer, sourceSampleRate: Double) {
-        guard isCapturing else { return }
-        let frameCount = Int(buffer.frameLength)
-        let channels = Int(buffer.format.channelCount)
-        guard frameCount > 0, channels > 0 else { return }
-
-        var mono = [Float](repeating: 0, count: frameCount)
-        if let floatData = buffer.floatChannelData {
-            if channels == 1 {
-                let ch0 = floatData[0]
-                for i in 0..<frameCount { mono[i] = ch0[i] }
-            } else {
-                let scale = 1.0 / Float(channels)
-                for c in 0..<channels {
-                    let ch = floatData[c]
-                    for i in 0..<frameCount { mono[i] += ch[i] * scale }
-                }
-            }
-        } else if let int16Data = buffer.int16ChannelData {
-            let ch0 = int16Data[0]
-            for i in 0..<frameCount { mono[i] = Float(ch0[i]) / 32768.0 }
-        } else {
-            return
-        }
-
-        // Compute RMS for live HUD waveform
-        var sumSq: Float = 0
-        for v in mono { sumSq += v * v }
-        let rms = sqrt(sumSq / Float(frameCount))
-        // Non-linear perceptual boost so normal conversational voice moves smoothly
-        let normalizedLevel = CGFloat(min(1.0, max(0.06, pow(Double(rms) * 8.5, 0.62))))
-
-        // Resample to 16000 Hz via linear interpolation
-        let ratio = sourceSampleRate / 16000.0
-        let outCount = max(1, Int(Double(frameCount) / ratio))
-        var resampled = [Int16](repeating: 0, count: outCount)
-        for i in 0..<outCount {
-            let srcPos = Double(i) * ratio
-            let idx0 = min(frameCount - 1, Int(srcPos))
-            let idx1 = min(frameCount - 1, idx0 + 1)
-            let frac = Float(srcPos - Double(idx0))
-            let sample = mono[idx0] * (1.0 - frac) + mono[idx1] * frac
-            let clamped = max(-1.0, min(1.0, sample))
-            resampled[i] = Int16(clamped * 32767.0)
-        }
+    private func processSamples(_ samples: [Int16]) {
+        guard isCapturing, !samples.isEmpty else { return }
 
         sampleLock.lock()
-        recordedSamples16k.append(contentsOf: resampled)
+        recordedSamples16k.append(contentsOf: samples)
         sampleLock.unlock()
+
+        // Buffers arrive in small chunks of varying size; emit one waveform bar per ~21 ms
+        // so the HUD moves at the same pace on every microphone.
+        pendingLevelSamples.append(contentsOf: samples)
+        guard pendingLevelSamples.count >= 340 else { return }
+        var sumSq: Float = 0
+        for v in pendingLevelSamples {
+            let f = Float(v) / 32768.0
+            sumSq += f * f
+        }
+        let rms = sqrt(sumSq / Float(pendingLevelSamples.count))
+        pendingLevelSamples.removeAll(keepingCapacity: true)
+        // Non-linear perceptual boost so normal conversational voice moves smoothly
+        let normalizedLevel = CGFloat(min(1.0, max(0.06, pow(Double(rms) * 8.5, 0.62))))
 
         let elapsed = startTime.map { Date().timeIntervalSince($0) } ?? 0
         DispatchQueue.main.async { [weak self] in
@@ -357,5 +449,23 @@ final class AudioRecorder {
             wav.append(contentsOf: ptr)
         }
         try? wav.write(to: url, options: .atomic)
+    }
+}
+
+/// Receives sample buffers from AVCaptureAudioDataOutput and forwards raw PCM16 samples.
+private final class CaptureSink: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    private let handler: ([Int16]) -> Void
+    init(handler: @escaping ([Int16]) -> Void) { self.handler = handler }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
+        let length = CMBlockBufferGetDataLength(block)
+        guard length >= 2 else { return }
+        var samples = [Int16](repeating: 0, count: length / 2)
+        let status = samples.withUnsafeMutableBytes { raw in
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: (length / 2) * 2, destination: raw.baseAddress!)
+        }
+        guard status == kCMBlockBufferNoErr else { return }
+        handler(samples)
     }
 }
