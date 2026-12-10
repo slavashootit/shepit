@@ -92,8 +92,8 @@ enum EngineChoice: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .hybrid: return "Parakeet v3 + Groq (Гібрид)"
-        case .parakeet: return "Parakeet v3 (Локально)"
+        case .hybrid: return "\(LocalModel.name) + Groq (Гібрид)"
+        case .parakeet: return "\(LocalModel.name) (Локально)"
         case .groq: return "Groq Whisper v3 (Хмара)"
         }
     }
@@ -557,4 +557,13 @@ struct VocabSuggestion: Identifiable, Equatable {
     var to: String
     var count: Int
     var id: String { "\(from.lowercased())\t\(to)" }
+}
+
+/// The local recogniser the worker will load: Ultra when its folder is present, v3 otherwise.
+enum LocalModel {
+    static var name: String {
+        let ultra = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/models/parakeet-ultra-mlx-fp16/model.safetensors")
+        return FileManager.default.fileExists(atPath: ultra.path) ? "Parakeet Ultra" : "Parakeet v3"
+    }
 }

@@ -595,7 +595,7 @@ struct ModelsSectionView: View {
 
                         VStack(alignment: .leading, spacing: 7) {
                             HStack(spacing: 8) {
-                                Text("NVIDIA Parakeet TDT 0.6B v3 (Apple MLX)")
+                                Text("NVIDIA \(LocalModel.name) 0.6B (Apple MLX)")
                                     .font(.system(size: 14.5, weight: .bold))
                                 statusBadge(
                                     ok: app.workerStatus.isModelLoaded,
@@ -603,7 +603,7 @@ struct ModelsSectionView: View {
                                     waitText: app.workerStatus.modelExists ? "Завантаження…" : "Не встановлено"
                                 )
                             }
-                            Text("Основна мультимовна модель (25 мов включно з українською та англійською). Працює повністю офлайн (~0,25 с на фразу) і зберігається у ~/.local/share/models/parakeet-tdt-0.6b-v3.")
+                            Text("Основна мультимовна модель (25 мов включно з українською та англійською). Працює повністю офлайн (~0,25 с на фразу) і зберігається у ~/.local/share/models.")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
 

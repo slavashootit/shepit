@@ -53,7 +53,13 @@ except Exception:
     mx = None
     np = None
 
-DEFAULT_MODEL_DIR = os.path.expanduser("~/.local/share/models/parakeet-tdt-0.6b-v3")
+# Parakeet Ultra (a fine-tune of v3, same size class and speed) is used when its folder is there; v3 otherwise
+_MODELS_ROOT = os.path.expanduser("~/.local/share/models")
+_ULTRA_DIR = os.path.join(_MODELS_ROOT, "parakeet-ultra-mlx-fp16")
+if os.path.isfile(os.path.join(_ULTRA_DIR, "model.safetensors")):
+    DEFAULT_MODEL_DIR, MODEL_NAME = _ULTRA_DIR, "Parakeet Ultra"
+else:
+    DEFAULT_MODEL_DIR, MODEL_NAME = os.path.join(_MODELS_ROOT, "parakeet-tdt-0.6b-v3"), "Parakeet v3"
 KEYS_DIR = os.path.expanduser("~/.config/keys")
 
 LATIN_RE = re.compile(r"[A-Za-z]")
@@ -849,7 +855,7 @@ class ParakeetWorker:
         _ = self.model.generate(mel, decoding_config=self.decoding_config)
         mx.clear_cache()
         self.load_time_ms = int((time.perf_counter() - t0) * 1000)
-        log(f"Parakeet v3 loaded & warmed up in {self.load_time_ms} ms")
+        log(f"{MODEL_NAME} loaded & warmed up in {self.load_time_ms} ms")
 
     def run_samples(self, samples):
         self.ensure_loaded()
@@ -1040,7 +1046,7 @@ class ParakeetWorker:
                 return no_voice(duration_sec)
 
         groq_assisted = False
-        engine_used = "Parakeet v3"
+        engine_used = MODEL_NAME
         net_status = "not_needed"
         corrections: list[dict] = []
 
@@ -1065,14 +1071,14 @@ class ParakeetWorker:
             else:
                 res = self.run_samples(samples)
                 raw_text = getattr(res, "text", "").replace("<unk>", "").strip()
-                engine_used = "Parakeet v3 (офлайн-резерв)"
+                engine_used = f"{MODEL_NAME} (офлайн-резерв)"
                 if not raw_text:
-                    return no_voice(duration_sec, "Parakeet v3")
+                    return no_voice(duration_sec, MODEL_NAME)
         else:
             res = self.run_samples(samples)
             words = extract_words(res)
             if not words:
-                return no_voice(duration_sec, "Parakeet v3")
+                return no_voice(duration_sec, MODEL_NAME)
 
             raw_text = " ".join(w["w"] for w in words)
 
@@ -1098,7 +1104,7 @@ class ParakeetWorker:
                             corrections = diff_corrections([w["w"] for w in words], g_full.split())
                             raw_text = g_full
                             groq_assisted = True
-                            engine_used = "Parakeet v3 + Groq"
+                            engine_used = f"{MODEL_NAME} + Groq"
                     else:
                         max_windows = 6 if is_file else 2
                         target_windows = windows[:max_windows]
@@ -1172,7 +1178,7 @@ class ParakeetWorker:
                                     groq_assisted = True
                             if groq_assisted:
                                 raw_text = " ".join(cur_words)
-                                engine_used = "Parakeet v3 + Groq"
+                                engine_used = f"{MODEL_NAME} + Groq"
 
         return finish(raw_text, duration_sec, engine_used, groq_assisted, net_status, corrections)
 

@@ -153,7 +153,7 @@ struct MainDashboardView: View {
                     .fill(engineDotColor)
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.workerStatus.isModelLoaded ? "Parakeet v3 у пам'яті" : "Прогрівання моделі…")
+                    Text(app.workerStatus.isModelLoaded ? "\(LocalModel.name) у пам'яті" : "Прогрівання моделі…")
                         .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                     Text(networkStatusLine)
