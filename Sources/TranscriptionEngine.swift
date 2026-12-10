@@ -101,6 +101,7 @@ final class TranscriptionEngine {
         context: [String: Any]? = nil,
         isFile: Bool = false,
         forceNetwork: Bool = false,
+        heldMs: Double? = nil,
         completion: @escaping (Result<TranscriptionResponse, Error>) -> Void
     ) {
         let online = isOnline
@@ -132,6 +133,9 @@ final class TranscriptionEngine {
                 "online": online,
                 "force_network": forceNetwork
             ]
+            if let heldMs {
+                payload["held_ms"] = heldMs
+            }
             if let context, !context.isEmpty {
                 payload["context"] = context
             }

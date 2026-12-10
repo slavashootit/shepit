@@ -137,7 +137,6 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
         hotkeyManager.start()
         engine.startAndWarmup()
-        warmMicIfAllowed()
 
         NetworkMonitor.shared.onChange = { [weak self] online in
             Task { @MainActor in
@@ -256,30 +255,16 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if micAuth != hasMicPermission || axAuth != hasAccessibilityPermission {
             hasMicPermission = micAuth
             hasAccessibilityPermission = axAuth
-            if micAuth, !AppState.snapshotMode { warmMicIfAllowed() }
         }
     }
 
     func requestMicPermission() {
         AudioRecorder.checkMicrophonePermission { [weak self] granted in
             self?.hasMicPermission = granted
-            if granted { self?.warmMicIfAllowed() }
             if !granted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                 NSWorkspace.shared.open(url)
             }
         }
-    }
-
-    /// Opens the chosen microphone early and keeps only the last half-second, so a phrase that starts with the key is not clipped.
-    private func warmMicIfAllowed() {
-        guard hasMicPermission, !isRecordingNow, !AppState.snapshotMode else { return }
-        var micUID = settings.selectedMicUID
-        if settings.macMicWithBluetooth ?? true,
-           AudioRecorder.isBluetooth(AudioRecorder.resolveInputDevice(preferredUID: micUID)),
-           let builtIn = AudioRecorder.builtInMicUID() {
-            micUID = builtIn
-        }
-        recorder.warm(preferredUID: micUID)
     }
 
     func requestAccessibility() {
@@ -375,6 +360,9 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// The key is up, but the microphone stays open a moment so the last word is not cut.
     private var isTailingStop = false
     private var stopTail: DispatchWorkItem?
+    /// When the key went down. The accidental-tap check uses this, not the file length.
+    private var holdStartedAt: Date?
+    private var heldMsForCommit: Double = 0
 
     func startRecording(handsFree: Bool) {
         if isTailingStop {
@@ -450,6 +438,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
 
         lastVoiceAt = Date()
+        holdStartedAt = Date()
         sessionPhase = .recording(handsFree: handsFree)
         hotkeyManager.isRecordingActive = true
         hotkeyManager.isHandsFreeLocked = handsFree
@@ -581,6 +570,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // but let a new press start the next phrase immediately.
         hotkeyManager.isRecordingActive = false
         hotkeyManager.isHandsFreeLocked = false
+        heldMsForCommit = Date().timeIntervalSince(holdStartedAt ?? Date()) * 1000
         isTailingStop = true
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isTailingStop else { return }
@@ -598,8 +588,9 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         hotkeyManager.isRecordingActive = false
         hotkeyManager.isHandsFreeLocked = false
 
-        // Ignore ultra-short accidental key brushes (< 220 ms) silently
-        guard let wavURL, durationMs >= 220 else {
+        // Accidental taps are judged by how long the key was held, not by the file
+        // (the file also contains the short tail after the key goes up).
+        guard let wavURL, SpeechRules.shouldKeepPhrase(heldMs: heldMsForCommit) else {
             if let wavURL { try? FileManager.default.removeItem(at: wavURL) }
             if inflightTranscriptions > 0 {
                 sessionPhase = .transcribing
@@ -607,7 +598,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             } else {
                 sessionPhase = .idle
                 MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
-                if wavURL == nil && durationMs >= 220 {
+                if wavURL == nil && SpeechRules.shouldKeepPhrase(heldMs: heldMsForCommit) {
                     hud.showToast(style: settings.recordingWindowStyle, icon: "mic.slash.fill", message: "Мікрофон не встиг увімкнутися — спробуйте ще раз", isWarning: true, duration: 2.6)
                 } else {
                     hud.hide()
@@ -630,7 +621,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let appBundle = capturedApp?.bundleIdentifier ?? ""
         let capturedContext = activeSessionContext
 
-        engine.transcribe(audioURL: wavURL, mode: mode, settings: settings, context: capturedContext, isFile: false) { [weak self] result in
+        engine.transcribe(audioURL: wavURL, mode: mode, settings: settings, context: capturedContext, isFile: false, heldMs: heldMsForCommit) { [weak self] result in
             guard let self else { return }
             self.inflightTranscriptions = max(0, self.inflightTranscriptions - 1)
             let recordingNow = self.isRecordingNow

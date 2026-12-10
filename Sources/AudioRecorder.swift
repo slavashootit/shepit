@@ -31,10 +31,9 @@ final class AudioRecorder {
     private static let silenceAlarmSec: TimeInterval = 3.0
 
     private var rollingBands: [CGFloat] = Array(repeating: 0.08, count: 28)
-    /// About 0.45 s kept in memory before the key goes down, so the first syllable is not cut.
-    private var preRoll: [Int16] = []
-    private let preRollMax = 16_000 * 45 / 100
-    private var keepWarm = false
+    /// How many samples were already stored when the capture session last started.
+    /// The dead-mic check looks only past this mark, so an older buffer cannot hide a silent device.
+    private var samplesAtEngineStart = 0
 
     init() {
         registerDeviceListeners()
@@ -211,27 +210,13 @@ final class AudioRecorder {
     // app crashes on restart) — exactly what happens with Bluetooth headphones connected.
     // AVCaptureSession opens the chosen device directly and hands us 16 kHz mono PCM16.
 
-    /// Keeps the microphone open and remembers only the last fraction of a second. Nothing is written until a recording starts.
-    func warm(preferredUID: String) {
-        keepWarm = true
-        guard !isCapturing else { return }
-        if session?.isRunning == true, activeUID == preferredUID { return }
-        activeUID = preferredUID
-        do { try setupAndStartEngine(preferredUID: preferredUID) }
-        catch { Self.log("warm mic failed: \(error.localizedDescription)") }
-    }
-
     func startRecording(preferredUID: String) throws -> URL {
-        let sameDevice = session?.isRunning == true && activeUID == preferredUID
-        if !sameDevice {
-            stopEngineInstance()
-            try setupAndStartEngine(preferredUID: preferredUID)
-        }
+        stopEngineOnly()
 
         sampleLock.lock()
-        recordedSamples16k = preRoll
+        recordedSamples16k.removeAll(keepingCapacity: true)
         recordedSamples16k.reserveCapacity(16_000 * 60)
-        preRoll.removeAll(keepingCapacity: true)
+        samplesAtEngineStart = 0
         sampleLock.unlock()
 
         rollingBands = Array(repeating: 0.08, count: 28)
@@ -294,11 +279,12 @@ final class AudioRecorder {
         let wd = DispatchWorkItem { [weak self] in
             guard let self, self.isCapturing, self.recoveryAttempts < 3 else { return }
             self.sampleLock.lock()
-            let count = self.recordedSamples16k.count
-            let nonZero = self.recordedSamples16k.prefix(4000).contains { $0 != 0 }
+            let freshCount = self.recordedSamples16k.count - self.samplesAtEngineStart
+            let fresh = self.recordedSamples16k.dropFirst(min(self.samplesAtEngineStart, self.recordedSamples16k.count))
+            let nonZero = fresh.prefix(4000).contains { $0 != 0 }
             self.sampleLock.unlock()
 
-            guard count < 100 || (!bluetooth && !nonZero) else { return }
+            guard freshCount < 100 || (!bluetooth && !nonZero) else { return }
             self.recoveryAttempts += 1
             // 1st retry: same device again (BT) or system default (USB zombie);
             // 2nd: system default; 3rd: built-in mic as the last resort.
@@ -308,7 +294,7 @@ final class AudioRecorder {
             case 2: nextUID = ""
             default: nextUID = Self.builtInMicUID() ?? ""
             }
-            Self.log("watchdog: samples=\(count) nonZero=\(nonZero) bt=\(bluetooth) → retry #\(self.recoveryAttempts) uid='\(nextUID)'")
+            Self.log("watchdog: fresh=\(freshCount) nonZero=\(nonZero) bt=\(bluetooth) → retry #\(self.recoveryAttempts) uid='\(nextUID)'")
             self.activeUID = nextUID
             do { try self.setupAndStartEngine(preferredUID: nextUID) }
             catch { Self.log("watchdog retry failed: \(error.localizedDescription)") }
@@ -356,6 +342,9 @@ final class AudioRecorder {
         guard newSession.isRunning else { throw unavailable }
         session = newSession
         captureSink = sink
+        sampleLock.lock()
+        samplesAtEngineStart = recordedSamples16k.count
+        sampleLock.unlock()
         Self.log("capture started device='\(device.localizedName)' uid='\(device.uniqueID)'")
 
         configObserver = NotificationCenter.default.addObserver(
@@ -378,7 +367,7 @@ final class AudioRecorder {
         watchdogWorkItem = nil
         flushTimer?.cancel()
         flushTimer = nil
-        // Leave the microphone open so the next phrase still has a little audio from before the key.
+        stopEngineInstance()
 
         let elapsedMs: Double
         if let st = startTime {
@@ -413,6 +402,7 @@ final class AudioRecorder {
         sampleLock.lock()
         recordedSamples16k.removeAll(keepingCapacity: true)
         sampleLock.unlock()
+        stopEngineInstance()
 
         if let url = currentWAVURL {
             try? FileManager.default.removeItem(at: url)
@@ -452,11 +442,6 @@ final class AudioRecorder {
         if capturing {
             recordedSamples16k.append(contentsOf: samples)
             if samples.contains(where: { $0 > 1 || $0 < -1 }) { lastSignalAt = Date() }
-        } else if keepWarm {
-            preRoll.append(contentsOf: samples)
-            if preRoll.count > preRollMax {
-                preRoll.removeFirst(preRoll.count - preRollMax)
-            }
         }
         sampleLock.unlock()
         guard capturing else { return }

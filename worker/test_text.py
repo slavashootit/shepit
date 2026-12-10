@@ -44,6 +44,11 @@ class TextTests(unittest.TestCase):
             )
         )
 
+    def test_quiet_blip_uses_key_hold_not_the_longer_file(self):
+        # 0.2 s on the key, plus the tail, makes a 0.5 s file. The blip clock stays at 0.2 s.
+        self.assertAlmostEqual(worker.blip_seconds(200, 0.5), 0.2)
+        self.assertAlmostEqual(worker.blip_seconds(None, 0.5), 0.5)
+
     def test_a_loud_correction_of_one_word_is_kept(self):
         self.assertFalse(
             worker.groq_invented(

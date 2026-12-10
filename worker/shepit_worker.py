@@ -219,6 +219,16 @@ def is_hallucination(text: str) -> bool:
     return False
 
 
+def blip_seconds(held_ms, duration_sec: float) -> float:
+    """Quiet-blip check uses how long the key was held, not the longer audio file."""
+    if held_ms is None:
+        return duration_sec
+    try:
+        return float(held_ms) / 1000.0
+    except (TypeError, ValueError):
+        return duration_sec
+
+
 def groq_invented(local_words: list, groq_text: str, peak: float) -> bool:
     """Online check on a quiet clip must not replace a short hearing with a made-up sentence."""
     if is_hallucination(groq_text):
@@ -1057,7 +1067,7 @@ class ParakeetWorker:
         # A short, quiet blip (key brush, breath, mic click) makes Parakeet hallucinate
         # phrases like "And more." Real speech in our history peaks ≥ 0.1; these blips ~0.04.
         raw_peak = float(np.max(np.abs(raw_samples - float(np.mean(raw_samples))))) if raw_samples.size else 0.0
-        if duration_sec < 1.0 and raw_peak < 0.06:
+        if blip_seconds(req.get("held_ms"), duration_sec) < 1.0 and raw_peak < 0.06:
             return no_voice(duration_sec)
 
         groq_assisted = False
