@@ -9,6 +9,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case sound = "sound"
     case models = "models"
     case history = "history"
+    case stats = "stats"
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .sound: return "Звук"
         case .models: return "Моделі"
         case .history: return "Історія"
+        case .stats: return "Статистика"
         }
     }
 
@@ -33,6 +35,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .sound: return "speaker.wave.2.fill"
         case .models: return "cpu.fill"
         case .history: return "clock.arrow.circlepath"
+        case .stats: return "chart.bar.fill"
         }
     }
 
@@ -45,6 +48,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .sound: return NSColor(calibratedRed: 0.22, green: 0.80, blue: 0.62, alpha: 1)
         case .models: return NSColor(calibratedRed: 0.64, green: 0.48, blue: 0.98, alpha: 1)
         case .history: return NSColor(calibratedRed: 0.52, green: 0.44, blue: 0.96, alpha: 1)
+        case .stats: return NSColor(calibratedRed: 0.20, green: 0.55, blue: 0.42, alpha: 1)
         }
     }
 }

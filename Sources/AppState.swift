@@ -76,6 +76,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var uiIsDropTargeted: Bool = false
     /// Which day the desk is showing. Empty means the newest day.
     @Published var deskDayKey: String = ""
+    /// Which phrase of the day is shown large. Empty means the latest one.
+    @Published var deskFocusID: String = ""
     /// Which row of the menu-bar card is open: "", "mode" or "mic".
     @Published var statusMenuFocus: String = ""
     @Published var uiGroqKeyInput: String = ""

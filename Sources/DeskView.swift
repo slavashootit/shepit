@@ -44,8 +44,8 @@ struct DeskView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            rail
-            sheet
+            if app.selectedSection != .history { rail }
+            if app.selectedSection == .history { historySheet } else { sheet }
         }
         .background(desk.bg)
         .onChange(of: app.historySearch) { _, _ in app.deskDayKey = "" }
@@ -79,6 +79,7 @@ struct DeskView: View {
                     let on = day.key == activeKey
                     Button {
                         app.deskDayKey = day.key
+                        app.deskFocusID = ""
                         if app.selectedSection == .history { app.historySearch = "" }
                     } label: {
                         VStack(spacing: 1) {
@@ -116,8 +117,9 @@ struct DeskView: View {
     // MARK: Sheet
 
     private var sheet: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-            header
+            homeHeader
             if let note = permissionNote {
                 permissionLine(note)
             }
@@ -125,14 +127,17 @@ struct DeskView: View {
                 Text(timeFormatter.string(from: item.timestamp))
                     .font(.system(size: 13))
                     .foregroundColor(desk.muted)
-                    .padding(.top, app.selectedSection == .history ? 18 : 28)
-                Text(phrase(item))
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundColor(item.noVoice ? desk.muted : desk.fg)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: 640, alignment: .leading)
-                    .padding(.top, 14)
+                    .padding(.top, 28)
+                ScrollView {
+                    Text(phrase(item))
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundColor(item.noVoice ? desk.muted : desk.fg)
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: 640, alignment: .leading)
+                }
+                .frame(maxHeight: 240)
+                .padding(.top, 14)
                 HStack(spacing: 14) {
                     if !item.appName.isEmpty {
                         Text(item.appName).foregroundColor(desk.muted)
@@ -146,37 +151,89 @@ struct DeskView: View {
             } else {
                 emptySheet
             }
-            Spacer(minLength: 16)
             earlierLines
+                .padding(.top, 20)
         }
         .padding(.horizontal, 40)
         .padding(.top, 8)
         .padding(.bottom, 22)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            if app.selectedSection == .history {
-                HStack(spacing: 8) {
-                    Text("Пошук")
-                        .foregroundColor(desk.muted)
-                    TextField("", text: $app.historySearch)
-                        .textFieldStyle(.plain)
-                        .foregroundColor(desk.fg)
+    private var homeHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 16) {
+                Button(app.sessionPhase == .recording(handsFree: true) || app.sessionPhase == .recording(handsFree: false) ? "Зупинити" : "Записати") {
+                    app.toggleRecordingFromMenuOrButton()
                 }
-                .font(.system(size: 15))
-                .padding(.bottom, 8)
-                .overlay(alignment: .bottom) { Rectangle().fill(desk.line).frame(height: 1) }
-            } else {
-                Spacer()
+                .buttonStyle(.plain)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(scheme == .dark ? Color(red: 0.024, green: 0.157, blue: 0.110) : .white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(desk.voice))
+                Button(app.settings.activeMode.name) { app.selectedSection = .modes }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(desk.fg)
+                    .help("Поточний режим. Відкрити Режими")
+                Button(app.currentMicrophoneDisplayName) { app.selectedSection = .sound }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundColor(desk.muted)
+                    .lineLimit(1)
+                    .help("Поточний мікрофон. Відкрити Звук")
+                Spacer(minLength: 8)
                 Button("Знайти") { app.selectedSection = .history }
                     .buttonStyle(.plain)
                     .font(.system(size: 13))
                     .foregroundColor(desk.muted)
             }
+            HStack(spacing: 14) {
+                ForEach(homeLinks, id: \.section) { link in
+                    Button(link.title) { app.selectedSection = link.section }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(desk.voice)
+                }
+            }
+            if !app.historySearch.isEmpty {
+                searchField
+            }
         }
-        .frame(height: app.selectedSection == .history ? 36 : 22)
+        .padding(.top, 8)
+    }
+
+    private var homeLinks: [(title: String, section: AppSection)] {
+        [
+            ("Історія", .history),
+            ("Статистика", .stats),
+            ("Режими", .modes),
+            ("Словник", .vocabulary),
+            ("Налаштування", .configuration),
+            ("Звук", .sound),
+            ("Моделі", .models)
+        ]
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Text("Пошук")
+                .foregroundColor(desk.muted)
+            TextField("", text: $app.historySearch)
+                .textFieldStyle(.plain)
+                .foregroundColor(desk.fg)
+            if !app.historySearch.isEmpty {
+                Button("Очистити") { app.historySearch = "" }
+                    .buttonStyle(.plain)
+                    .foregroundColor(desk.voice)
+            }
+        }
+        .font(.system(size: 15))
+        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(desk.line).frame(height: 1) }
     }
 
     private func permissionLine(_ note: String) -> some View {
@@ -224,11 +281,7 @@ struct DeskView: View {
                 Rectangle().fill(desk.line).frame(height: 1).padding(.bottom, 6)
                 ForEach(earlier) { item in
                     Button {
-                        TextInserter.copyToClipboard(phrase(item))
-                        app.uiCopiedItemID = item.id
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                            if app.uiCopiedItemID == item.id { app.uiCopiedItemID = nil }
-                        }
+                        app.deskFocusID = item.id
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(timeFormatter.string(from: item.timestamp))
@@ -243,7 +296,7 @@ struct DeskView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .help("Скопіювати цю фразу")
+                    .help("Показати цю фразу")
                 }
             }
         }
@@ -266,12 +319,27 @@ struct DeskView: View {
                 }
             }
             .buttonStyle(.plain)
+            if hasAudio && item.isFailedRecognition {
+                Button("Повторити") { app.retranscribeHistoryItem(item, engineChoice: .parakeet) }
+                    .buttonStyle(.plain)
+            } else if hasAudio && app.workerStatus.hasGroqKey {
+                Button(item.netPending ? "Перевірити онлайн" : "Groq") {
+                    app.retranscribeHistoryItem(item, engineChoice: .groq)
+                }
+                .buttonStyle(.plain)
+                .disabled(!app.isOnline)
+            }
+            if item.llmPending && !item.noVoice {
+                Button("Обробити ШІ") { app.applyAIToHistoryItem(item) }
+                    .buttonStyle(.plain)
+                    .disabled(!app.isOnline)
+            }
             Menu {
                 ForEach(app.settings.modes.filter { $0.name != item.modeName }) { mode in
                     Button(mode.name) { app.reprocessHistoryItem(item, as: mode) }
                 }
             } label: {
-                Text("Інший режим")
+                Text("Інший режим · \(item.modeName)")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -293,6 +361,7 @@ struct DeskView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(desk.voice)
                         .controlSize(.small)
+                        .keyboardShortcut("z", modifiers: .command)
                 }
                 .foregroundColor(desk.fg)
                 .padding(.horizontal, 14)
@@ -322,7 +391,7 @@ struct DeskView: View {
             let start = Calendar.current.startOfDay(for: Date())
             list.insert(DayGroup(key: todayKey, start: start, items: []), at: 0)
         }
-        return Array(list.prefix(14))
+        return HistoryListing.shown(list)
     }
 
     private var activeKey: String {
@@ -334,9 +403,14 @@ struct DeskView: View {
         days.first { $0.key == activeKey }?.items ?? []
     }
 
-    private var featured: RecordingItem? { activeItems.first }
+    private var featured: RecordingItem? {
+        if let focused = activeItems.first(where: { $0.id == app.deskFocusID }) { return focused }
+        return activeItems.first
+    }
 
-    private var earlier: [RecordingItem] { Array(activeItems.dropFirst().prefix(4)) }
+    private var earlier: [RecordingItem] {
+        HistoryListing.shown(activeItems.filter { $0.id != featured?.id })
+    }
 
     private var permissionNote: String? {
         switch (app.hasMicPermission, app.hasAccessibilityPermission) {
@@ -370,5 +444,163 @@ struct DeskView: View {
     private func dayAccessibility(_ day: DayGroup) -> String {
         let count = day.items.count
         return "\(dayNumber(day.start)) \(weekday(day.start)), записів: \(count)"
+    }
+
+    // MARK: History
+
+    private var historySheet: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 16) {
+                Button("Назад") {
+                    app.historySearch = ""
+                    app.selectedSection = .home
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(desk.voice)
+                Text("Історія")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(desk.fg)
+                Spacer()
+                if !app.historyItems.isEmpty {
+                    Menu {
+                        Button("Markdown (.md)") { _ = app.exportHistory(format: "md") }
+                        Button("Текст (.txt)") { _ = app.exportHistory(format: "txt") }
+                        Button("Субтитри (.srt)") { _ = app.exportHistory(format: "srt") }
+                    } label: {
+                        Text("Експорт")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+            }
+            searchField
+                .padding(.top, 14)
+            if app.historyItems.isEmpty {
+                emptySheet
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        ForEach(HistoryListing.shown(app.historyItems)) { item in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(timeFormatter.string(from: item.timestamp))
+                                    .font(.system(size: 13))
+                                    .foregroundColor(desk.muted)
+                                Text(phrase(item))
+                                    .font(.system(size: 16))
+                                    .foregroundColor(item.noVoice ? desk.muted : desk.fg)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                HStack(spacing: 12) {
+                                    if !item.appName.isEmpty {
+                                        Text(item.appName).foregroundColor(desk.muted)
+                                    }
+                                    Text(item.modeName).foregroundColor(desk.voice)
+                                }
+                                .font(.system(size: 13))
+                                actions(for: item)
+                            }
+                            .padding(.bottom, 8)
+                            .overlay(alignment: .bottom) { Rectangle().fill(desk.line).frame(height: 1) }
+                        }
+                    }
+                    .padding(.top, 18)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+        .padding(.horizontal, 40)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Words, speed, saved time and the programs the phrases went into.
+struct DeskStatsView: View {
+    @ObservedObject var app: AppState
+    @Environment(\.colorScheme) private var scheme
+    private var desk: DeskPalette { DeskPalette(scheme: scheme) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 16) {
+                    Button("Назад") { app.selectedSection = .home }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(desk.voice)
+                    Text("Статистика")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(desk.fg)
+                    Spacer()
+                    Picker("", selection: $app.statRange) {
+                        ForEach(StatRange.allCases) { range in
+                            Text(range.title).tag(range)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 320)
+                }
+                HStack(alignment: .top, spacing: 28) {
+                    stat("Слів", Fmt.number(app.stats.totalWords), "\(Fmt.number(app.stats.recordingsCount)) записів")
+                    stat("Швидкість", "\(app.stats.averageWPM)", "слів за хвилину")
+                    stat("Зекономлений час", app.stats.formattedSavedTime, "проти друку \(app.settings.typingBaselineWPM) слів/хв")
+                    stat("Програми", "\(app.stats.appsUsedCount)", app.stats.peakHour.map { String(format: "пік о %02d:00", $0) } ?? "усі вікна")
+                }
+                .padding(.top, 8)
+                if !app.stats.topApps.isEmpty {
+                    Text("Куди йшов текст")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(desk.muted)
+                    let maxWords = max(1, app.stats.topApps.first?.words ?? 1)
+                    ForEach(app.stats.topApps.prefix(6)) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(item.appName)
+                                    .foregroundColor(desk.fg)
+                                Spacer()
+                                Text("\(Fmt.number(item.words)) слів")
+                                    .foregroundColor(desk.muted)
+                                    .monospacedDigit()
+                            }
+                            .font(.system(size: 13))
+                            GeometryReader { geo in
+                                Capsule()
+                                    .fill(desk.voice.opacity(0.85))
+                                    .frame(width: max(4, geo.size.width * CGFloat(item.words) / CGFloat(maxWords)))
+                            }
+                            .frame(height: 4)
+                        }
+                    }
+                }
+                if app.stats.streakDays > 0 {
+                    Text("\(app.stats.streakDays) днів поспіль")
+                        .font(.system(size: 13))
+                        .foregroundColor(desk.muted)
+                }
+            }
+            .padding(36)
+            .frame(maxWidth: 820, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(desk.bg)
+    }
+
+    private func stat(_ title: String, _ value: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(desk.muted)
+            Text(value)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundColor(desk.fg)
+                .monospacedDigit()
+            Text(detail)
+                .font(.system(size: 12))
+                .foregroundColor(desk.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

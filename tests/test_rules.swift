@@ -56,6 +56,13 @@ struct RuleTests {
             WorkerTiming.timedOut(runningMs: 22000, limitMs: 22000),
             "a job that itself runs too long does time out"
         )
+        RuleCheck.expect(HistoryListing.shown(Array(0..<20)).count == 20, "history is not cut at 14 days")
+        RuleCheck.expect(HistoryListing.shown(Array(0..<8)).count == 8, "a day is not cut at five phrases")
+        let failed = HistoryActions.titles(failed: true, hasAudio: true, hasGroq: true, llmPending: false, noVoice: false)
+        RuleCheck.expect(failed.contains("Повторити"), "a failed recording can be tried again")
+        RuleCheck.expect(failed.contains("Інший режим"), "the recorded mode stays next to the other-mode action")
+        let pending = HistoryActions.titles(failed: false, hasAudio: true, hasGroq: false, llmPending: true, noVoice: false)
+        RuleCheck.expect(pending.contains("Обробити ШІ"), "a phrase waiting for AI can still be processed")
 
         if RuleCheck.failures.isEmpty {
             print("ok")

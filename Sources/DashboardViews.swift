@@ -63,6 +63,8 @@ struct MainDashboardView: View {
             banners
             if showsDesk {
                 DeskView(app: app)
+            } else if app.selectedSection == .stats {
+                DeskStatsView(app: app)
             } else {
                 sectionPage
             }
@@ -115,7 +117,7 @@ struct MainDashboardView: View {
             .padding(.vertical, 12)
             Group {
                 switch app.selectedSection {
-                case .home, .history:
+                case .home, .history, .stats:
                     EmptyView()
                 case .modes:
                     ModesSectionView(app: app)
