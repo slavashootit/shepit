@@ -27,6 +27,17 @@ final class TranscriptionEngine {
 
     private let ioQueue = DispatchQueue(label: "ua.slava.shepit.worker.io", qos: .userInitiated)
     private var pendingCallbacks: [String: (Result<[String: Any], Error>) -> Void] = [:]
+    /// Jobs waiting for the worker. Only one is sent at a time, so a phrase behind another
+    /// is not timed out while it is still standing in line, and the answers come back in order.
+    private struct QueuedCommand {
+        var payload: [String: Any]
+        var timeout: TimeInterval
+        var completion: (Result<[String: Any], Error>) -> Void
+    }
+    private var commandQueue: [QueuedCommand] = []
+    private var commandInFlight = false
+    /// While a reset is failing the jobs already in line, do not start the next one yet.
+    private var suppressPump = false
 
     var onStatusUpdate: ((WorkerStatusInfo) -> Void)?
     /// Mirrors NetworkMonitor; written from the main queue, read when a request is built.
@@ -380,41 +391,58 @@ final class TranscriptionEngine {
         timeout: TimeInterval,
         completion: @escaping (Result<[String: Any], Error>) -> Void
     ) {
+        commandQueue.append(QueuedCommand(payload: payload, timeout: timeout, completion: completion))
+        pumpCommandQueue()
+    }
+
+    /// Writes the next job only when the worker is free. The timeout starts at that moment.
+    private func pumpCommandQueue() {
+        guard !suppressPump, !commandInFlight, !commandQueue.isEmpty else { return }
         guard let stdinHandle, process?.isRunning == true else {
-            completion(.failure(NSError(domain: "ShepitWorker", code: -2, userInfo: [NSLocalizedDescriptionKey: "Відкрийте «Моделі» та встановіть Parakeet v3 в один клік"])))
+            let waiting = commandQueue
+            commandQueue.removeAll()
+            let err = NSError(domain: "ShepitWorker", code: -2, userInfo: [NSLocalizedDescriptionKey: "Відкрийте «Моделі» та встановіть Parakeet v3 в один клік"])
+            for job in waiting { job.completion(.failure(err)) }
             return
         }
 
+        let job = commandQueue.removeFirst()
         let reqID = UUID().uuidString
-        var fullPayload = payload
+        var fullPayload = job.payload
         fullPayload["id"] = reqID
 
         guard let jsonData = try? JSONSerialization.data(withJSONObject: fullPayload),
               var lineData = String(data: jsonData, encoding: .utf8)?.data(using: .utf8) else {
-            completion(.failure(NSError(domain: "ShepitWorker", code: -3, userInfo: [NSLocalizedDescriptionKey: "Помилка серіалізації запиту"])))
+            job.completion(.failure(NSError(domain: "ShepitWorker", code: -3, userInfo: [NSLocalizedDescriptionKey: "Помилка серіалізації запиту"])))
+            pumpCommandQueue()
             return
         }
-        lineData.append(0x0A) // newline
+        lineData.append(0x0A)
 
-        pendingCallbacks[reqID] = completion
+        commandInFlight = true
+        pendingCallbacks[reqID] = job.completion
 
         do {
             try stdinHandle.write(contentsOf: lineData)
         } catch {
             pendingCallbacks.removeValue(forKey: reqID)
-            completion(.failure(error))
+            commandInFlight = false
+            job.completion(.failure(error))
+            pumpCommandQueue()
             return
         }
 
-        // Watchdog timeout: auto-recover hung worker so Shepit never freezes!
+        let timeout = job.timeout
+        let isPreview = (job.payload["cmd"] as? String) == "preview"
         ioQueue.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self, let cb = self.pendingCallbacks.removeValue(forKey: reqID) else { return }
-            let isPreview = (payload["cmd"] as? String) == "preview"
+            self.commandInFlight = false
             if !isPreview {
                 self.killProcessNow()
                 self.ensureProcessStarted()
             }
             cb(.failure(NSError(domain: "ShepitWorker", code: -4, userInfo: [NSLocalizedDescriptionKey: "Перевищено час очікування розпізнавання"])))
+            self.pumpCommandQueue()
         }
     }
 
@@ -444,6 +472,7 @@ final class TranscriptionEngine {
                   let cb = pendingCallbacks.removeValue(forKey: reqID) else {
                 continue
             }
+            commandInFlight = false
 
             let ok = (obj["ok"] as? Bool) ?? false
             if ok {
@@ -454,6 +483,7 @@ final class TranscriptionEngine {
                 updateError(errMsg)
                 cb(.failure(NSError(domain: "ShepitWorker", code: -5, userInfo: [NSLocalizedDescriptionKey: errMsg])))
             }
+            pumpCommandQueue()
         }
     }
 
@@ -481,11 +511,19 @@ final class TranscriptionEngine {
     }
 
     private func failAllPending(with reason: String) {
+        suppressPump = true
+        commandInFlight = false
         let callbacks = pendingCallbacks.values
         pendingCallbacks.removeAll()
+        let queued = commandQueue
+        commandQueue.removeAll()
         let err = NSError(domain: "ShepitWorker", code: -9, userInfo: [NSLocalizedDescriptionKey: reason])
         for cb in callbacks {
             cb(.failure(err))
         }
+        for job in queued {
+            job.completion(.failure(err))
+        }
+        suppressPump = false
     }
 }

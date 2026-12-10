@@ -357,6 +357,11 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if case .recording = sessionPhase { return true }
         return false
     }
+
+    /// The little recording window must stay while another phrase is still being spoken or recognised.
+    private func hudMustStay() -> Bool {
+        isRecordingNow || isTailingStop || inflightTranscriptions > 0
+    }
     /// The key is up, but the microphone stays open a moment so the last word is not cut.
     private var isTailingStop = false
     private var stopTail: DispatchWorkItem?
@@ -662,7 +667,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                         self.storage.saveRecording(emptyItem)
                         self.reloadHistory()
                     }
-                    if !self.isRecordingNow {
+                    if !self.hudMustStay() {
                         self.hud.showToast(style: self.settings.recordingWindowStyle, icon: "waveform.slash", message: "Голосу не виявлено", duration: 1.2, tone: .neutral)
                     }
                     return
@@ -678,27 +683,40 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     autoPaste: mode.autoPaste,
                     restorePreviousClipboard: self.settings.restorePreviousClipboard && !self.settings.keepClipboardCopy,
                     targetApp: capturedApp
-                ) { [weak self] pastedViaAX in
+                ) { [weak self] result in
                     guard let self else { return }
+                    let pastedViaAX = result == .pasted
+                    let windowGone = result == .notPasted(windowGone: true)
                     SoundFX.shared.play(.pasteDone, style: self.settings.soundEffectStyle, volume: self.settings.soundVolume)
-                    if self.isRecordingNow { return }
                     // Edits of a translation or a rewritten letter say nothing about recognition
                     if mode.autoPaste, pastedViaAX, mode.llmMode.isEmpty || mode.llmMode == "clean",
                        self.settings.learnFromEdits ?? true,
                        let pid = capturedApp?.processIdentifier, capturedApp?.bundleIdentifier != Bundle.main.bundleIdentifier {
                         self.editLearner.watch(pasted: finalText, pid: pid, appName: appName)
                     }
-                    if mode.autoPaste && !pastedViaAX {
+                    let missed = mode.autoPaste && !pastedViaAX
+                    if self.hudMustStay() {
+                        if missed {
+                            self.statusBannerMessage = windowGone
+                                ? "Фразу збережено в Історії і в буфері. Вікно, куди вона мала вставитись, уже закрите."
+                                : "Фраза в буфері (⌘V). Щоб вставляти самій, увімкніть Доступність."
+                        }
+                        return
+                    }
+                    if missed {
                         self.hud.showToast(
                             style: self.settings.recordingWindowStyle,
                             icon: "doc.on.clipboard.fill",
-                            message: "У буфері (⌘V) · Увімкніть Доступність для авто-вставки",
+                            message: windowGone
+                                ? "У буфері й в Історії. Вікно, куди фраза мала вставитись, уже закрите."
+                                : "У буфері (⌘V) · Увімкніть Доступність для авто-вставки",
                             duration: 2.8,
                             tone: .neutral,
-                            onTap: { [weak self] in self?.onOpenMainWindowRequested?(.configuration) }
+                            onTap: { [weak self] in
+                                self?.onOpenMainWindowRequested?(windowGone ? .history : .configuration)
+                            }
                         )
                     } else if let note = Self.offlineNote(for: resp) {
-                        // Calm, non-alarming: the text is in place, it just skipped an online step
                         self.hud.showToast(
                             style: self.settings.recordingWindowStyle,
                             icon: "wifi.slash",
@@ -767,7 +785,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 )
                 self.storage.saveRecording(fallbackItem)
                 self.reloadHistory()
-                if self.isRecordingNow {
+                if self.hudMustStay() {
                     self.statusBannerMessage = "Попередню фразу не вдалося розпізнати. Аудіо лежить в Історії."
                     return
                 }
