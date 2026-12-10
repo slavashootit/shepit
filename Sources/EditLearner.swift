@@ -46,12 +46,19 @@ final class EditLearner {
 
     // MARK: - Session (all on `queue`)
 
-    private func begin(pasted: String, pid: pid_t, appName: String) {
+    private func begin(pasted: String, pid: pid_t, appName: String, retried: Bool = false) {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let obj = focused, CFGetTypeID(obj) == AXUIElementGetTypeID() else {
+            // Electron apps need a moment the first time they are asked
+            if !retried {
+                queue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    self?.begin(pasted: pasted, pid: pid, appName: appName, retried: true)
+                }
+                return
+            }
             AudioRecorder.log("edits: \(appName) — no focused field")
             return
         }

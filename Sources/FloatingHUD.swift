@@ -18,6 +18,82 @@ enum HUDTone: Equatable {
     }
 }
 
+/// Where the recording pill lives. `custom` is wherever it was last dragged to.
+enum HUDPosition: String, CaseIterable, Identifiable {
+    case bottom, top, left, right, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .bottom: return "Знизу"
+        case .top: return "Зверху"
+        case .left: return "Зліва"
+        case .right: return "Справа"
+        case .custom: return "Своє місце"
+        }
+    }
+}
+
+/// A place on any screen, as fractions of its usable area, so it survives a change of display.
+struct HUDSpot: Equatable {
+    enum Align: Int { case leading, center, trailing }
+    var x: CGFloat
+    var y: CGFloat
+    /// Which part of the pill `x` points at: its left edge, middle or right edge
+    var align: Align = .center
+    /// The pill sits in the upper half: `y` is its top edge and messages open underneath
+    var below: Bool = false
+
+    private static let side: CGFloat = 16
+    private static let topPad: CGFloat = 14
+    private static let bottomPad: CGFloat = 22
+
+    static func preset(_ position: HUDPosition, in v: NSRect, custom: HUDSpot?) -> HUDSpot {
+        switch position {
+        case .bottom: return HUDSpot(x: 0.5, y: 30 / v.height)
+        case .top: return HUDSpot(x: 0.5, y: (v.height - 8) / v.height, below: true)
+        case .left: return HUDSpot(x: 14 / v.width, y: 0.5, align: .leading)
+        case .right: return HUDSpot(x: (v.width - 14) / v.width, y: 0.5, align: .trailing)
+        case .custom: return custom ?? preset(.bottom, in: v, custom: nil)
+        }
+    }
+
+    /// Window frame that puts the pill at this spot
+    func panelOrigin(in v: NSRect, panel: NSSize) -> NSPoint {
+        let ax = v.minX + x * v.width, ay = v.minY + y * v.height
+        let originX: CGFloat
+        switch align {
+        case .leading: originX = ax - Self.side
+        case .center: originX = ax - panel.width / 2
+        case .trailing: originX = ax + Self.side - panel.width
+        }
+        return NSPoint(x: originX, y: below ? ay + Self.topPad - panel.height : ay - Self.bottomPad)
+    }
+
+    /// Screen rectangle the pill occupies inside a window with this frame
+    func pillRect(panel: NSRect, pill: NSSize) -> NSRect {
+        let px: CGFloat
+        switch align {
+        case .leading: px = panel.minX + Self.side
+        case .center: px = panel.midX - pill.width / 2
+        case .trailing: px = panel.maxX - Self.side - pill.width
+        }
+        let py = below ? panel.maxY - Self.topPad - pill.height : panel.minY + Self.bottomPad
+        return NSRect(x: px, y: py, width: pill.width, height: pill.height)
+    }
+
+    /// The spot for a pill dropped here: kept on screen, with messages opening towards the middle
+    static func dropped(pill r: NSRect, in v: NSRect) -> HUDSpot {
+        let cx = min(max(r.midX, v.minX + r.width / 2 + 4), v.maxX - r.width / 2 - 4)
+        let bottom = min(max(r.minY, v.minY + 4), v.maxY - r.height - 2)
+        let fx = (cx - v.minX) / v.width
+        let align: Align = fx < 0.28 ? .leading : (fx > 0.72 ? .trailing : .center)
+        let below = (bottom + r.height / 2 - v.minY) / v.height > 0.55
+        let ax = align == .leading ? cx - r.width / 2 : (align == .trailing ? cx + r.width / 2 : cx)
+        let ay = below ? bottom + r.height : bottom
+        return HUDSpot(x: (ax - v.minX) / v.width, y: (ay - v.minY) / v.height, align: align, below: below)
+    }
+}
+
 enum HUDPhase: Equatable {
     case hidden
     case recording(handsFree: Bool)
@@ -50,6 +126,11 @@ final class HUDViewModel: ObservableObject {
         return nil
     }
     @Published var reduceMotion: Bool = false
+    /// Layout inside the window, follows the chosen spot
+    @Published var align: HUDSpot.Align = .center
+    @Published var below: Bool = false
+    /// Measured size of the pill, needed to remember where it was dropped
+    var pillSize = NSSize(width: 300, height: 46)
     /// Real notch geometry of the target screen (zero width when the screen has none)
     @Published var notchWidth: CGFloat = 0
     @Published var notchHeight: CGFloat = 32
@@ -69,6 +150,49 @@ final class HUDViewModel: ObservableObject {
 final class NonActivatingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    // The window is much larger than the pill; its empty part may hang over a screen edge
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    var canDrag: () -> Bool = { false }
+    var onDragEnd: () -> Void = {}
+    var mouseLocation: () -> NSPoint = { NSEvent.mouseLocation }
+    private(set) var isDragging = false
+    private var grab: (mouse: NSPoint, origin: NSPoint)?
+
+    /// Dragging is handled here, above the SwiftUI content, so it works from any visible part of the window.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            grab = canDrag() ? (mouseLocation(), frame.origin) : nil
+        case .leftMouseDragged:
+            if let grab {
+                let now = mouseLocation()
+                let dx = now.x - grab.mouse.x, dy = now.y - grab.mouse.y
+                if !isDragging {
+                    guard hypot(dx, dy) > 5 else { break }
+                    isDragging = true
+                    // Release whatever was pressed, far outside, so a drag never counts as a click
+                    if let up = NSEvent.mouseEvent(
+                        with: .leftMouseUp, location: NSPoint(x: -5000, y: -5000), modifierFlags: [],
+                        timestamp: event.timestamp, windowNumber: windowNumber, context: nil,
+                        eventNumber: event.eventNumber, clickCount: 0, pressure: 0
+                    ) { super.sendEvent(up) }
+                }
+                setFrameOrigin(NSPoint(x: grab.origin.x + dx, y: grab.origin.y + dy))
+                return
+            }
+        case .leftMouseUp:
+            grab = nil
+            if isDragging {
+                isDragging = false
+                onDragEnd()
+                return
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 }
 
 @MainActor
@@ -78,7 +202,34 @@ final class FloatingHUDController {
     private var hideToastWorkItem: DispatchWorkItem?
     private var orderOutWorkItem: DispatchWorkItem?
 
+    var position: HUDPosition = .bottom
+    var customSpot: HUDSpot?
+    /// The pill was dragged somewhere new
+    var onMoved: ((HUDSpot) -> Void)?
+
     init() {}
+
+    /// Shows the pill at the newly chosen place for a moment
+    func previewPosition(style: RecordingWindowStyle) {
+        showToast(style: style == .none ? .classic : style, icon: "arrow.up.and.down.and.arrow.left.and.right",
+                  message: "Вікно запису тепер тут", duration: 1.6)
+    }
+
+    private func dragEnded() {
+        guard let panel else { return }
+        let current = HUDSpot(x: 0, y: 0, align: model.align, below: model.below)
+        let pill = current.pillRect(panel: panel.frame, pill: model.pillSize)
+        let center = NSPoint(x: pill.midX, y: pill.midY)
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(center, $0.frame, false) }) ?? targetScreen() else { return }
+        let spot = HUDSpot.dropped(pill: pill, in: screen.visibleFrame)
+        position = .custom
+        customSpot = spot
+        // Same pill, new layout: re-anchor the window around it
+        model.align = spot.align
+        model.below = spot.below
+        panel.setFrameOrigin(spot.panelOrigin(in: screen.visibleFrame, panel: panel.frame.size))
+        onMoved?(spot)
+    }
 
     func showRecording(style: RecordingWindowStyle, modeName: String, handsFree: Bool, isOffline: Bool = false) {
         hideToastWorkItem?.cancel()
@@ -287,6 +438,10 @@ final class FloatingHUDController {
         hosting.frame = p.contentView?.bounds ?? .zero
         hosting.autoresizingMask = [.width, .height]
         p.contentView = hosting
+        p.canDrag = { [weak self] in self?.model.style != .notch }
+        p.onDragEnd = { [weak self] in
+            MainActor.assumeIsolated { self?.dragEnded() }
+        }
         panel = p
     }
 
@@ -299,7 +454,8 @@ final class FloatingHUDController {
     }
 
     private func repositionPanel() {
-        guard let panel, let screen = targetScreen() else { return }
+        // A phase change in the middle of a drag must not snatch the window from under the mouse
+        guard let panel, !panel.isDragging, let screen = targetScreen() else { return }
         let visible = screen.visibleFrame
         let full = screen.frame
 
@@ -318,9 +474,11 @@ final class FloatingHUDController {
             let height: CGFloat = notchHeight + 64
             panel.setFrame(NSRect(x: full.midX - width / 2.0, y: full.maxY - height, width: width, height: height), display: true)
         } else {
-            let width: CGFloat = 560
-            let height: CGFloat = 170
-            panel.setFrame(NSRect(x: visible.midX - width / 2.0, y: visible.minY + 8, width: width, height: height), display: true)
+            let size = NSSize(width: 560, height: 170)
+            let spot = HUDSpot.preset(position, in: visible, custom: customSpot)
+            model.align = spot.align
+            model.below = spot.below
+            panel.setFrame(NSRect(origin: spot.panelOrigin(in: visible, panel: size), size: size), display: true)
         }
     }
 }
@@ -337,7 +495,7 @@ struct FloatingHUDView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 bottomStack
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: stackAlignment)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -348,8 +506,42 @@ struct FloatingHUDView: View {
         return Theme.accent
     }
 
+    private var horizontal: HorizontalAlignment {
+        switch vm.align {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    private var stackAlignment: Alignment {
+        Alignment(horizontal: horizontal, vertical: vm.below ? .top : .bottom)
+    }
+
     private var bottomStack: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: horizontal, spacing: 8) {
+            if vm.below { measuredPill }
+            extras
+            if !vm.below { measuredPill }
+        }
+        .padding(.top, vm.below ? 14 : 0)
+        .padding(.bottom, vm.below ? 0 : 22)
+        .padding(.horizontal, vm.align == .center ? 0 : 16)
+        .scaleEffect(vm.isShown ? 1 : (vm.reduceMotion ? 1 : 0.86), anchor: vm.below ? .top : .bottom)
+        .offset(y: vm.isShown || vm.reduceMotion ? 0 : (vm.below ? -14 : 14))
+        .opacity(vm.isShown ? 1 : 0)
+    }
+
+    private var measuredPill: some View {
+        pill.background(GeometryReader { geo in
+            Color.clear
+                .onAppear { vm.pillSize = geo.size }
+                .onChange(of: geo.size) { _, size in vm.pillSize = size }
+        })
+    }
+
+    @ViewBuilder
+    private var extras: some View {
             if let notice = vm.recordingNotice, case .recording = vm.phase {
                 HStack(spacing: 8) {
                     Image(systemName: notice.icon)
@@ -379,13 +571,6 @@ struct FloatingHUDView: View {
                     .frame(maxWidth: 440)
                     .transition(.opacity.combined(with: .offset(y: 8)))
             }
-
-            pill
-        }
-        .padding(.bottom, 22)
-        .scaleEffect(vm.isShown ? 1 : (vm.reduceMotion ? 1 : 0.86), anchor: .bottom)
-        .offset(y: vm.isShown || vm.reduceMotion ? 0 : 14)
-        .opacity(vm.isShown ? 1 : 0)
     }
 
     /// One capsule that changes size and content between states instead of being swapped out.

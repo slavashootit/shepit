@@ -46,6 +46,15 @@ extension SnapshotTool {
                 if style == .classic, name == "recording" { vm.livePreviewText = "… це додаток на диск, мені потрібно змінити там акаунт" }
                 let size = style == .notch ? NSSize(width: 520, height: 96) : NSSize(width: 560, height: 170)
                 render(FloatingHUDView(vm: vm), size: size, dark: true, background: backdrop, to: "\(outDir)/\(style.rawValue)_\(name).png")
+                if style == .classic && (name == "recording" || name == "esc_confirm") {
+                    vm.below = true
+                    render(FloatingHUDView(vm: vm), size: size, dark: true, background: backdrop, to: "\(outDir)/top_\(name).png")
+                    vm.align = .leading
+                    render(FloatingHUDView(vm: vm), size: size, dark: true, background: backdrop, to: "\(outDir)/leftTop_\(name).png")
+                    vm.align = .trailing
+                    vm.below = false
+                    render(FloatingHUDView(vm: vm), size: size, dark: true, background: backdrop, to: "\(outDir)/right_\(name).png")
+                }
             }
         }
     }

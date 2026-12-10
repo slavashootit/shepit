@@ -24,6 +24,14 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Kept in UserDefaults, not settings.json: it changes by dragging, and older builds must not drop it
+    @Published var hudPosition: HUDPosition = HUDPosition(rawValue: UserDefaults.standard.string(forKey: "hudPosition") ?? "") ?? .bottom {
+        didSet {
+            UserDefaults.standard.set(hudPosition.rawValue, forKey: "hudPosition")
+            hud.position = hudPosition
+        }
+    }
+
     @Published var selectedSection: AppSection = .home
     @Published var statRange: StatRange = .allTime {
         didSet { reloadStats() }
@@ -149,6 +157,13 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func wireCallbacks() {
+        hud.position = hudPosition
+        hud.customSpot = Self.loadHUDSpot()
+        hud.onMoved = { [weak self] spot in
+            UserDefaults.standard.set([Double(spot.x), Double(spot.y), Double(spot.align.rawValue), spot.below ? 1.0 : 0.0], forKey: "hudSpot")
+            self?.hudPosition = .custom
+        }
+
         recorder.onDevicesChanged = { [weak self] in
             Task { @MainActor in self?.refreshDevices() }
         }
@@ -202,6 +217,17 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         hotkeyManager.onCycleModeRequested = { [weak self] in
             Task { @MainActor in self?.cycleActiveMode() }
         }
+    }
+
+    private static func loadHUDSpot() -> HUDSpot? {
+        guard let v = UserDefaults.standard.array(forKey: "hudSpot") as? [Double], v.count == 4 else { return nil }
+        return HUDSpot(x: v[0], y: v[1], align: HUDSpot.Align(rawValue: Int(v[2])) ?? .center, below: v[3] == 1)
+    }
+
+    /// Chosen in Settings
+    func chooseHUDPosition(_ position: HUDPosition) {
+        hudPosition = position
+        hud.previewPosition(style: settings.recordingWindowStyle)
     }
 
     // MARK: - Appearance & System Settings

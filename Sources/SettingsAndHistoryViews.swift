@@ -45,6 +45,25 @@ struct ConfigurationSectionView: View {
                                     }
                                 }
                             }
+
+                            if app.settings.recordingWindowStyle == .classic || app.settings.recordingWindowStyle == .mini {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Де показувати")
+                                            .font(.system(size: 13.5, weight: .medium))
+                                        Text("Вікно можна й просто перетягнути мишкою: запам'ятається місце, де відпустите")
+                                            .font(.system(size: 11.5))
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Picker("", selection: Binding(get: { app.hudPosition }, set: { app.chooseHUDPosition($0) })) {
+                                        ForEach(HUDPosition.allCases.filter { $0 != .custom || app.hudPosition == .custom }) { p in
+                                            Text(p.title).tag(p)
+                                        }
+                                    }
+                                    .labelsHidden()
+                                    .pickerStyle(.segmented)
+                                }
+                            }
                         }
                     }
                 }
