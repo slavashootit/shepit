@@ -948,8 +948,9 @@ struct UpdateBannerView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                     Text(subtitle)
                         .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        .foregroundColor(installFailed ? Theme.danger : .secondary)
+                        .lineLimit(installFailed ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: installFailed)
                 }
                 Spacer()
                 Button("Що нового") { NSWorkspace.shared.open(release.page) }
@@ -975,10 +976,15 @@ struct UpdateBannerView: View {
         return false
     }
 
+    private var installFailed: Bool {
+        if case .failed = updater.phase { return true }
+        return false
+    }
+
     private var subtitle: String {
         switch updater.phase {
         case .installing(let text): return text
-        case .failed(let text): return "Не вийшло: \(text). Спробуй ще раз."
+        case .failed(let text): return text
         default: return "Зараз у тебе \(Updater.current). Оновлення займе кілька секунд, налаштування й історія лишаються."
         }
     }

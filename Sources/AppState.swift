@@ -8,7 +8,9 @@ import UniformTypeIdentifiers
 @MainActor
 final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = AppState()
-    let updater = Updater(.init(repo: "slavashootit/shepit", bundleID: "ua.slava.shepit", assetSuffix: ".zip"))
+    // The certificate is "Kadr Dev": build.sh signs with it, and so must every release zip.
+    let updater = Updater(.init(repo: "slavashootit/shepit", bundleID: "ua.slava.shepit", assetSuffix: ".zip",
+                                releaseCertificates: ["0acb1c46de74d11b11da98b935a0464cea574b0b"]))
     static var snapshotMode = false
     /// Example phrases for off-screen screenshots only. Never written to the real history.
     static var snapshotSamples: [RecordingItem] = []

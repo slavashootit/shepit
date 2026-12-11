@@ -3,8 +3,8 @@ import Foundation
 
 /// Self-update from GitHub Releases.
 /// Checks `releases/latest` at launch and every 6 hours; when a newer version is out, the app shows
-/// "Є оновлення" with a button. Installing downloads the release .zip, checks it is really this app,
-/// keeps the same code signature (so macOS does not drop Microphone / Accessibility permissions),
+/// "Є оновлення" with a button. Installing downloads the release .zip, checks it is really this app
+/// and that it is signed with the author's certificate, keeps the same code signature (so macOS does not drop Microphone / Accessibility permissions),
 /// swaps the bundle in place and relaunches.
 /// Same file in every Mac app of ours; only `Config` differs.
 @MainActor
@@ -13,6 +13,9 @@ final class Updater: ObservableObject {
         let repo: String          // "slavashootit/shepit"
         let bundleID: String      // must match the downloaded app
         let assetSuffix: String   // ".zip"
+        /// SHA-1 of the certificates our releases are signed with. A download signed with anything
+        /// else, ad-hoc or unsigned, is never installed. A fork puts its own certificate here.
+        let releaseCertificates: [String]
     }
 
     struct Release: Equatable {
@@ -113,6 +116,9 @@ final class Updater: ObservableObject {
                                             progress: @escaping (String) -> Void) async throws -> URL {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        // A download we refuse or cannot use does not stay on disk.
+        var ready = false
+        defer { if !ready { try? FileManager.default.removeItem(at: work) } }
 
         let (downloaded, response) = try await URLSession.shared.download(from: release.asset)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw fail("Не вдалося завантажити оновлення") }
@@ -131,6 +137,8 @@ final class Updater: ObservableObject {
         guard let newVersion = info?["CFBundleShortVersionString"] as? String,
               isNewer(newVersion, than: current) else { throw fail("В архіві стара версія") }
         _ = try? run("/usr/bin/xattr", ["-cr", app.path])
+        // Before any re-signing: once we sign it ourselves, every download would look like ours.
+        try requireReleaseSignature(app, config: config)
 
         // Same signer as the running copy keeps macOS permissions. A release built on GitHub may be
         // signed ad-hoc; when this Mac has the certificate of the running copy, re-sign with it.
@@ -140,7 +148,20 @@ final class Updater: ObservableObject {
             try run("/usr/bin/codesign", ["--force", "--deep", "--identifier", config.bundleID, "--sign", mine, app.path])
         }
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+        ready = true
         return app
+    }
+
+    /// Throws unless the app is intact and signed with one of `config.releaseCertificates`.
+    /// An empty list refuses everything.
+    nonisolated static func requireReleaseSignature(_ app: URL, config: Config) throws {
+        let certificates = config.releaseCertificates.map { "certificate leaf = H\"\($0)\"" }.joined(separator: " or ")
+        let requirement = "identifier \"\(config.bundleID)\" and (\(certificates))"
+        do {
+            try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=\(requirement)", app.path])
+        } catch {
+            throw fail("Не встановлено: файл релізу не підписаний сертифікатом автора або змінений. Лишилась поточна версія.")
+        }
     }
 
     private func swapAndRelaunch(_ newApp: URL) throws {
