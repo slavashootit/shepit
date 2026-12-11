@@ -178,13 +178,13 @@ struct HomeSectionView: View {
                     if app.stats.streakDays > 0 {
                         HStack(spacing: 5) {
                             Image(systemName: "flame.fill")
-                                .foregroundColor(.orange)
+                                .foregroundColor(Theme.warning)
                             Text("\(app.stats.streakDays) дн поспіль")
                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule().fill(Color.orange.opacity(0.13)))
+                        .background(Capsule().fill(Theme.warning.opacity(0.13)))
                     }
                 }
 
@@ -372,7 +372,7 @@ struct HomeSectionView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "checkmark.shield.fill")
                         .font(.system(size: 22))
-                        .foregroundColor(.orange)
+                        .foregroundColor(Theme.warning)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Щоб авто-вставка та гарячі клавіші працювали безвідмовно:")
@@ -772,7 +772,7 @@ struct VocabularySectionView: View {
                                     Spacer()
                                     Button("Додати заміну") { app.acceptVocabSuggestion(suggestion) }
                                         .buttonStyle(.borderedProminent)
-                                        .tint(Theme.accent)
+                                        .tint(Theme.accentDeep)
                                         .controlSize(.small)
                                     Button("Не треба") { app.dismissVocabSuggestion(suggestion) }
                                         .buttonStyle(.bordered)

@@ -45,10 +45,10 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .modes: return NSColor(calibratedRed: 0.20, green: 0.62, blue: 1.00, alpha: 1)
         case .vocabulary: return NSColor(calibratedRed: 0.16, green: 0.54, blue: 0.96, alpha: 1)
         case .configuration: return NSColor(calibratedRed: 0.56, green: 0.58, blue: 0.64, alpha: 1)
-        case .sound: return NSColor(calibratedRed: 0.22, green: 0.80, blue: 0.62, alpha: 1)
+        case .sound: return NSColor(calibratedRed: 0.95, green: 0.42, blue: 0.11, alpha: 1)
         case .models: return NSColor(calibratedRed: 0.64, green: 0.48, blue: 0.98, alpha: 1)
         case .history: return NSColor(calibratedRed: 0.52, green: 0.44, blue: 0.96, alpha: 1)
-        case .stats: return NSColor(calibratedRed: 0.20, green: 0.55, blue: 0.42, alpha: 1)
+        case .stats: return NSColor(calibratedRed: 0.70, green: 0.32, blue: 0.05, alpha: 1)
         }
     }
 }

@@ -3,11 +3,24 @@ import AppKit
 
 /// One place for the app's visual constants: a single accent, three radii, one type scale.
 enum Theme {
-    // Accent — the waveform's mint. Everything else stays quiet.
-    static let accent = Color(red: 0.24, green: 0.86, blue: 0.66)
-    static let handsFree = Color(red: 1.0, green: 0.68, blue: 0.24)
+    // Accent — the brand orange. Everything else stays quiet.
+    // On light surfaces it deepens, otherwise text in this colour cannot be read.
+    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(srgbRed: 0.706, green: 0.314, blue: 0.051, alpha: 1)   // #B4500D
+            : NSColor(srgbRed: 1.0, green: 0.604, blue: 0.302, alpha: 1)     // #FF9A4D
+    })
+    static let accentLight = Color(.sRGB, red: 1.0, green: 0.816, blue: 0.604)   // #FFD09A
+    static let accentDeep = Color(.sRGB, red: 0.949, green: 0.416, blue: 0.106)  // #F26A1B
+    static let onAccent = Color(.sRGB, red: 0.169, green: 0.071, blue: 0.0)      // #2B1200
+    // Hands-free and warnings must not look like the accent.
+    static let handsFree = accentLight
     static let danger = Color(red: 0.98, green: 0.36, blue: 0.34)
-    static let warning = Color(red: 0.98, green: 0.62, blue: 0.22)
+    static let warning = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(srgbRed: 0.478, green: 0.365, blue: 0.0, alpha: 1)     // readable on paper
+            : NSColor(srgbRed: 0.95, green: 0.80, blue: 0.30, alpha: 1)
+    })
     static let offline = Color(white: 0.62)
 
     // Radii: small controls, cards, large surfaces

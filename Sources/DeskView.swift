@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Warm paper for the light theme, warm ink for the dark one. Mint stays the voice, darker on paper so it can be read.
+/// Warm paper for the light theme, warm ink for the dark one. Orange is the voice, darker on paper so it can be read.
 struct DeskPalette {
     var dark: Bool
 
@@ -11,7 +11,7 @@ struct DeskPalette {
     var rail: Color { dark ? Color(red: 0.063, green: 0.055, blue: 0.043) : Color(red: 0.922, green: 0.894, blue: 0.839) }
     var fg: Color { dark ? Color(red: 0.957, green: 0.933, blue: 0.902) : Color(red: 0.110, green: 0.098, blue: 0.078) }
     var muted: Color { dark ? Color(red: 0.639, green: 0.596, blue: 0.525) : Color(red: 0.455, green: 0.420, blue: 0.369) }
-    var voice: Color { dark ? Theme.accent : Color(red: 0.047, green: 0.420, blue: 0.302) }
+    var voice: Color { dark ? Theme.accent : Color(red: 0.627, green: 0.271, blue: 0.039) }
     var line: Color { fg.opacity(0.12) }
 }
 
@@ -179,7 +179,7 @@ struct DeskView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(scheme == .dark ? Color(red: 0.024, green: 0.157, blue: 0.110) : .white)
+                .foregroundColor(scheme == .dark ? Theme.onAccent : .white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 7)
                 .background(Capsule().fill(desk.voice))
@@ -370,7 +370,7 @@ struct DeskView: View {
                         .font(.system(size: 13, weight: .semibold))
                     Button("Повернути") { app.undoDelete() }
                         .buttonStyle(.borderedProminent)
-                        .tint(desk.voice)
+                        .tint(Theme.accentDeep)
                         .controlSize(.small)
                         .keyboardShortcut("z", modifiers: .command)
                 }

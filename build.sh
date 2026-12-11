@@ -25,8 +25,9 @@ swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 -parse-as-library \
 
 [[ -x "$B/Shepit" ]]
 
-echo "Генерація іконки AppIcon.icns…"
-"$B/Shepit" --icon "$B/icon.png"
+echo "Іконка AppIcon.icns…"
+# assets/AppIcon.png is rendered from assets/AppIcon.svg (rsvg-convert -w 1024 -h 1024).
+cp assets/AppIcon.png "$B/icon.png"
 mkdir -p "$B/icon.iconset"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$B/icon.png" --out "$B/icon.iconset/icon_${s}x${s}.png" >/dev/null

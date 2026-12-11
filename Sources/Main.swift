@@ -1,185 +1,54 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Vector App Icon Renderer (1024x1024 macOS Squircle)
-
-enum AppIconGenerator {
-    static func writePNG(to path: String) -> Bool {
-        let size = 1024
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: size,
-            pixelsHigh: size,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return false }
-
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        guard let ctx = NSGraphicsContext.current?.cgContext else {
-            NSGraphicsContext.restoreGraphicsState()
-            return false
-        }
-
-        let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        ctx.clear(rect)
-
-        let inset: CGFloat = 92
-        let cardRect = rect.insetBy(dx: inset, dy: inset)
-        let cornerRadius: CGFloat = 196
-        let squircle = CGPath(roundedRect: cardRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-
-        // Outer drop shadow
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -22), blur: 44, color: NSColor.black.withAlphaComponent(0.45).cgColor)
-        ctx.addPath(squircle)
-        ctx.setFillColor(NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.12, alpha: 1.0).cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        // Clipped squircle interior
-        ctx.saveGState()
-        ctx.addPath(squircle)
-        ctx.clip()
-
-        let space = CGColorSpaceCreateDeviceRGB()
-        let bgColors = [
-            NSColor(calibratedRed: 0.12, green: 0.14, blue: 0.21, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.09, alpha: 1.0).cgColor
-        ] as CFArray
-        if let bgGrad = CGGradient(colorsSpace: space, colors: bgColors, locations: [0.0, 1.0]) {
-            ctx.drawLinearGradient(
-                bgGrad,
-                start: CGPoint(x: cardRect.midX, y: cardRect.maxY),
-                end: CGPoint(x: cardRect.midX, y: cardRect.minY),
-                options: []
-            )
-        }
-
-        // Ambient emerald-indigo aura glow in center
-        let glowColors = [
-            NSColor(calibratedRed: 0.18, green: 0.84, blue: 0.68, alpha: 0.26).cgColor,
-            NSColor(calibratedRed: 0.18, green: 0.84, blue: 0.68, alpha: 0.06).cgColor,
-            NSColor.clear.cgColor
-        ] as CFArray
-        if let glowGrad = CGGradient(colorsSpace: space, colors: glowColors, locations: [0.0, 0.55, 1.0]) {
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-            ctx.drawRadialGradient(
-                glowGrad,
-                startCenter: center,
-                startRadius: 20,
-                endCenter: center,
-                endRadius: 360,
-                options: []
-            )
-        }
-
-        // «Ш у хвилі»: three tall bars between two short ones — a waveform that reads as the letter Ш
-        let heights: [CGFloat] = [190, 470, 470, 470, 190]
-        let barWidth: CGFloat = 70
-        let spacing: CGFloat = 46
-        let totalWidth = CGFloat(heights.count) * barWidth + CGFloat(heights.count - 1) * spacing
-        let startX = rect.midX - totalWidth / 2.0
-
-        let barGradColors = [
-            NSColor(calibratedRed: 0.45, green: 0.98, blue: 0.80, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.16, green: 0.80, blue: 0.62, alpha: 1.0).cgColor
-        ] as CFArray
-        let barGrad = CGGradient(colorsSpace: space, colors: barGradColors, locations: [0.0, 1.0])
-
-        for (i, h) in heights.enumerated() {
-            let x = startX + CGFloat(i) * (barWidth + spacing)
-            let y = rect.midY - h / 2.0
-            let barRect = CGRect(x: x, y: y, width: barWidth, height: h)
-            let barPath = CGPath(roundedRect: barRect, cornerWidth: barWidth / 2.0, cornerHeight: barWidth / 2.0, transform: nil)
-
-            ctx.saveGState()
-            ctx.setShadow(
-                offset: CGSize(width: 0, height: -6),
-                blur: 22,
-                color: NSColor(calibratedRed: 0.22, green: 0.86, blue: 0.70, alpha: 0.38).cgColor
-            )
-            ctx.addPath(barPath)
-            ctx.clip()
-            if let barGrad {
-                ctx.drawLinearGradient(
-                    barGrad,
-                    start: CGPoint(x: barRect.midX, y: cardRect.maxY - 120),
-                    end: CGPoint(x: barRect.midX, y: cardRect.minY + 120),
-                    options: []
-                )
-            }
-            ctx.restoreGState()
-        }
-
-        ctx.restoreGState()
-
-        // Crisp inner glass rim
-        ctx.saveGState()
-        ctx.addPath(squircle)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.15).cgColor)
-        ctx.setLineWidth(4.0)
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        NSGraphicsContext.restoreGraphicsState()
-
-        guard let pngData = rep.representation(using: .png, properties: [:]) else { return false }
-        do {
-            try pngData.write(to: URL(fileURLWithPath: path))
-            return true
-        } catch {
-            return false
-        }
-    }
-}
-
-// MARK: - Menu bar glyph («Ш у хвилі», drawn in code so it differs from the stock waveform symbol)
+// MARK: - Menu bar glyph (the microphone of the app icon, in an 18-point box)
 
 enum MenuBarGlyph {
     enum State { case idle, recording, transcribing }
 
-    /// Resting bar heights as a share of the glyph height: short, tall, tall, tall, short.
-    private static let rest: [CGFloat] = [0.38, 1.0, 1.0, 1.0, 0.38]
+    private static let orange = NSColor(srgbRed: 1.0, green: 0.604, blue: 0.302, alpha: 1)  // #FF9A4D
 
+    /// Idle and transcribing are template images; recording is painted orange, and the capsule
+    /// fills with the voice so a silent microphone is visible.
     static func image(state: State, level: CGFloat = 0, offline: Bool = false) -> NSImage {
-        let size = NSSize(width: 19, height: 16)
-        let image = NSImage(size: size, flipped: false) { rect in
-            NSColor.black.setFill()
-            let barW: CGFloat = 2.2
-            let gap: CGFloat = 1.7
-            let total = CGFloat(rest.count) * barW + CGFloat(rest.count - 1) * gap
-            let x0 = rect.midX - total / 2
-            let maxH = rect.height - 2
-            for (i, share) in rest.enumerated() {
-                var h = share * maxH
-                switch state {
-                case .idle:
-                    break
-                case .recording:
-                    // Bars follow the voice: quiet → resting letter, loud → every bar stretches
-                    let wobble = 0.55 + 0.45 * abs(sin(CGFloat(i) * 1.9 + level * 9))
-                    h = max(3, maxH * (0.30 + 0.70 * min(1, level * 1.6) * wobble))
-                case .transcribing:
-                    h = barW
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
+            let color = state == .recording ? orange : NSColor.black
+            color.set()
+            if state == .transcribing {
+                for x in [4.0, 9.0, 14.0] {
+                    NSBezierPath(ovalIn: NSRect(x: x - 1.5, y: 7.5, width: 3, height: 3)).fill()
                 }
-                let bar = NSRect(x: x0 + CGFloat(i) * (barW + gap), y: rect.midY - h / 2, width: barW, height: h)
-                NSBezierPath(roundedRect: bar, xRadius: barW / 2, yRadius: barW / 2).fill()
+                return true
             }
+            let capsule = NSRect(x: 6.6, y: 1.8, width: 4.8, height: 8.6)
+            let body = NSBezierPath(roundedRect: capsule, xRadius: 2.4, yRadius: 2.4)
             if state == .recording {
-                // Solid dot marks an active recording even in silence
-                NSBezierPath(ovalIn: NSRect(x: rect.maxX - 4.2, y: rect.maxY - 4.2, width: 4.2, height: 4.2)).fill()
+                color.withAlphaComponent(0.4).setFill()
+                body.fill()
+                NSGraphicsContext.saveGraphicsState()
+                body.addClip()
+                let fill = capsule.height * (0.35 + 0.65 * min(1, level * 1.6))
+                color.setFill()
+                NSRect(x: capsule.minX, y: capsule.maxY - fill, width: capsule.width, height: fill).fill()
+                NSGraphicsContext.restoreGraphicsState()
+            } else {
+                body.fill()
             }
+            let stand = NSBezierPath()
+            stand.move(to: NSPoint(x: 4, y: 8.6))
+            stand.appendArc(withCenter: NSPoint(x: 9, y: 8.6), radius: 5, startAngle: 180, endAngle: 0, clockwise: true)
+            stand.move(to: NSPoint(x: 9, y: 13.6))
+            stand.line(to: NSPoint(x: 9, y: 16.2))
+            stand.move(to: NSPoint(x: 6.4, y: 16.2))
+            stand.line(to: NSPoint(x: 11.6, y: 16.2))
+            stand.lineWidth = 1.6
+            stand.lineCapStyle = .round
+            stand.stroke()
             if offline && state == .idle {
                 // Strike-through: no network, local model only
                 let cut = NSBezierPath()
-                cut.move(to: NSPoint(x: rect.minX + 2.5, y: rect.minY + 1.5))
-                cut.line(to: NSPoint(x: rect.maxX - 2.5, y: rect.maxY - 1.5))
+                cut.move(to: NSPoint(x: rect.minX + 2.5, y: rect.maxY - 2.5))
+                cut.line(to: NSPoint(x: rect.maxX - 2.5, y: rect.minY + 2.5))
                 NSGraphicsContext.current?.compositingOperation = .destinationOut
                 cut.lineWidth = 3.6
                 cut.stroke()
@@ -190,9 +59,36 @@ enum MenuBarGlyph {
             }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = state != .recording
         image.accessibilityDescription = "Шепіт"
         return image
+    }
+
+    /// Developer tool: every state on a dark and a light strip, enlarged, for review.
+    static func writeSheet(to path: String) {
+        let states = [image(state: .idle), image(state: .recording, level: 0), image(state: .recording, level: 0.7),
+                      image(state: .transcribing), image(state: .idle, offline: true)]
+        let sheet = NSImage(size: NSSize(width: 500, height: 200), flipped: false) { _ in
+            for (row, back) in [NSColor(white: 0.17, alpha: 1), NSColor(white: 0.92, alpha: 1)].enumerated() {
+                back.setFill()
+                NSRect(x: 0, y: row * 100, width: 500, height: 100).fill()
+                for (i, glyph) in states.enumerated() {
+                    // Template images are black: tint them as the menu bar would.
+                    let tinted = NSImage(size: glyph.size, flipped: false) { r in
+                        glyph.draw(in: r)
+                        if glyph.isTemplate {
+                            (row == 0 ? NSColor.white : NSColor.black).set()
+                            r.fill(using: .sourceAtop)
+                        }
+                        return true
+                    }
+                    tinted.draw(in: NSRect(x: i * 100 + 14, y: row * 100 + 14, width: 72, height: 72))
+                }
+            }
+            return true
+        }
+        guard let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return }
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }
 
@@ -294,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let app = AppState.shared
         app.refreshDevices()
         menu.removeAllItems()
+        menu.addItem(.sectionHeader(title: "Шепіт · диктування"))
 
         let recordTitle: String
         switch app.sessionPhase {
@@ -483,9 +380,9 @@ struct ShepitMain {
 
     static func main() {
         let args = CommandLine.arguments
-        if args.count >= 3 && args[1] == "--icon" {
-            let ok = AppIconGenerator.writePNG(to: args[2])
-            exit(ok ? 0 : 1)
+        if args.count >= 3 && args[1] == "--glyphs" {
+            MenuBarGlyph.writeSheet(to: args[2])
+            exit(0)
         }
 
         if args.count >= 4 && args[1] == "--snapshot" {

@@ -393,13 +393,13 @@ struct ConfigurationSectionView: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(granted ? Theme.accent : Color.orange)
+                    .fill(granted ? Theme.accent : Theme.warning)
                     .frame(width: 8, height: 8)
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                 Text(granted ? "Активно" : "Надати")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(granted ? .secondary : .orange)
+                    .foregroundColor(granted ? .secondary : Theme.warning)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -641,7 +641,7 @@ struct ModelsSectionView: View {
                                         Label("Встановити Parakeet Ultra (~1,3 ГБ)", systemImage: "arrow.down.circle.fill")
                                     }
                                     .buttonStyle(.borderedProminent)
-                                    .tint(Color(red: 0.18, green: 0.74, blue: 0.54))
+                                    .tint(Theme.accentDeep)
 
                                     Text("Встановлюється один раз автоматично без термінала")
                                         .font(.system(size: 11.5))
@@ -801,7 +801,7 @@ struct ModelsSectionView: View {
                 if !app.workerStatus.lastError.isEmpty {
                     SectionCard(padding: 12) {
                         HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Theme.warning)
                             Text(app.workerStatus.lastError)
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
@@ -816,11 +816,11 @@ struct ModelsSectionView: View {
     private func statusBadge(ok: Bool, okText: String, waitText: String) -> some View {
         Text(ok ? okText : waitText)
             .font(.system(size: 10.5, weight: .bold))
-            .foregroundColor(ok ? Theme.accent : .orange)
+            .foregroundColor(ok ? Theme.accent : Theme.warning)
             .padding(.horizontal, 8)
             .padding(.vertical, 2.5)
             .background(
-                Capsule().fill((ok ? Theme.accent : Color.orange).opacity(0.15))
+                Capsule().fill((ok ? Theme.accent : Theme.warning).opacity(0.15))
             )
     }
 }
@@ -944,7 +944,7 @@ struct HistorySectionView: View {
                         .font(Theme.font(12.5, strong: true))
                     Button("Повернути") { app.undoDelete() }
                         .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
+                        .tint(Theme.accentDeep)
                         .controlSize(.small)
                         .keyboardShortcut("z", modifiers: .command)
                 }
