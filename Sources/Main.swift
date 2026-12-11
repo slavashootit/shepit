@@ -311,7 +311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 DispatchQueue.main.async { self?.placeStatusPanel() }
             })
             host = NSHostingView(rootView: view)
-            host.sizingOptions = [.preferredContentSize]
+            // .preferredContentSize alone makes fittingSize report zero for a plain hosting view
+            host.sizingOptions = [.intrinsicContentSize]
             statusHost = host
         }
         let panel = statusPanel ?? {
@@ -331,8 +332,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             statusPanel = panel
             return panel
         }()
-        panel.contentView = host
+        // A scroll view keeps every row reachable when the card is taller than the screen
+        let scroll = panel.contentView as? NSScrollView ?? {
+            let scroll = NSScrollView()
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.scrollerStyle = .overlay
+            scroll.wantsLayer = true
+            scroll.layer?.cornerRadius = 14
+            scroll.layer?.cornerCurve = .continuous
+            scroll.layer?.masksToBounds = true
+            panel.contentView = scroll
+            return scroll
+        }()
+        if scroll.documentView !== host { scroll.documentView = host }
         placeStatusPanel()
+        host.scroll(.zero)
         panel.orderFrontRegardless()
         DispatchQueue.main.async { [weak self] in
             self?.watchOutsideClicks()
@@ -341,18 +357,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func placeStatusPanel() {
         guard let panel = statusPanel, let host = statusHost else { return }
-        host.layoutSubtreeIfNeeded()
-        let fit = host.fittingSize
-        let size = NSSize(width: 300, height: min(max(fit.height, 180), 640))
-        host.frame.size = size
         guard let button = statusItem.button, let window = button.window else { return }
         let anchor = window.convertToScreen(button.frame)
+        host.layoutSubtreeIfNeeded()
+        let full = ceil(host.fittingSize.height)
+        host.setFrameSize(NSSize(width: 300, height: full))
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+        let room = visible.map { anchor.minY - $0.minY - 14 } ?? full
+        let size = NSSize(width: 300, height: min(full, room))
         var origin = NSPoint(x: anchor.maxX - size.width, y: anchor.minY - size.height - 6)
-        if let screen = window.screen ?? NSScreen.main {
-            let visible = screen.visibleFrame
-            if origin.x < visible.minX + 8 { origin.x = visible.minX + 8 }
-            if origin.y < visible.minY + 8 { origin.y = anchor.maxY + 6 }
-        }
+        if let visible, origin.x < visible.minX + 8 { origin.x = visible.minX + 8 }
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
     }
 

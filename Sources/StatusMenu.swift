@@ -106,10 +106,10 @@ struct StatusMenuView: View {
             .disabled(updater.phase == .checking)
 
             Rectangle().fill(desk.line).frame(height: 1).padding(.top, 14)
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 linkButton("Історія") { open(.history) }
                 linkButton("Налаштування") { open(.configuration) }
-                linkButton(app.statusMenuFocus == "more" ? "Сховати" : "Ще") {
+                linkButton(app.statusMenuFocus == "more" ? "Менше" : "Ще") {
                     app.statusMenuFocus = app.statusMenuFocus == "more" ? "" : "more"
                 }
                 Spacer(minLength: 0)
@@ -137,6 +137,8 @@ struct StatusMenuView: View {
         )
         .onChange(of: app.statusMenuFocus) { _, _ in relayout() }
         .onChange(of: app.sessionPhase) { _, _ in relayout() }
+        .onChange(of: app.recentPastes.map(\.id)) { _, _ in relayout() }
+        .onChange(of: updater.phase) { _, _ in relayout() }
     }
 
     private var recordButton: some View {
@@ -223,6 +225,7 @@ struct StatusMenuView: View {
     private func linkButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain)
+            .fixedSize()
             .font(.system(size: 13))
             .foregroundColor(desk.fg)
     }
