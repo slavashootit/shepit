@@ -199,7 +199,7 @@ enum MenuBarGlyph {
 // MARK: - Application Delegate & Menu Bar Controller
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var mainWindow: NSWindow?
 
@@ -230,10 +230,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showMainWindow()
     }
 
-    private var statusPanel: NSPanel?
-    private var statusHost: NSHostingView<StatusMenuView>?
-    private var outsideMonitor: Any?
-    private var escapeMonitor: Any?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow()
@@ -283,115 +279,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Menu Bar Status Item
 
+    /// A short native menu: record, mode, microphone, and the way into the app.
+    /// The system menu always fits the screen, so nothing gets cut off.
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         updateStatusButtonIcon()
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(toggleStatusPanel)
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
     }
 
-    @objc private func toggleStatusPanel() {
-        if statusPanel?.isVisible == true {
-            hideStatusPanel()
-        } else {
-            showStatusPanel()
-        }
-    }
-
-    private func showStatusPanel() {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
         let app = AppState.shared
-        app.statusMenuFocus = ""
-        let host: NSHostingView<StatusMenuView>
-        if let statusHost {
-            host = statusHost
-        } else {
-            let view = StatusMenuView(app: app, updater: app.updater, close: { [weak self] in
-                self?.hideStatusPanel()
-            }, relayout: { [weak self] in
-                DispatchQueue.main.async { self?.placeStatusPanel() }
-            })
-            host = NSHostingView(rootView: view)
-            // .preferredContentSize alone makes fittingSize report zero for a plain hosting view
-            host.sizingOptions = [.intrinsicContentSize]
-            statusHost = host
+        app.refreshDevices()
+        menu.removeAllItems()
+
+        let recordTitle: String
+        switch app.sessionPhase {
+        case .idle: recordTitle = "Почати запис"
+        case .recording: recordTitle = "Зупинити запис"
+        case .transcribing: recordTitle = "Розпізнавання…"
         }
-        let panel = statusPanel ?? {
-            let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 300, height: 360),
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            panel.level = .statusBar
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.hasShadow = true
-            panel.hidesOnDeactivate = false
-            panel.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
-            panel.isReleasedWhenClosed = false
-            statusPanel = panel
-            return panel
-        }()
-        // A scroll view keeps every row reachable when the card is taller than the screen
-        let scroll = panel.contentView as? NSScrollView ?? {
-            let scroll = NSScrollView()
-            scroll.drawsBackground = false
-            scroll.hasVerticalScroller = true
-            scroll.autohidesScrollers = true
-            scroll.scrollerStyle = .overlay
-            scroll.wantsLayer = true
-            scroll.layer?.cornerRadius = 14
-            scroll.layer?.cornerCurve = .continuous
-            scroll.layer?.masksToBounds = true
-            panel.contentView = scroll
-            return scroll
-        }()
-        if scroll.documentView !== host { scroll.documentView = host }
-        placeStatusPanel()
-        host.scroll(.zero)
-        panel.orderFrontRegardless()
-        DispatchQueue.main.async { [weak self] in
-            self?.watchOutsideClicks()
+        let record = NSMenuItem(title: recordTitle, action: #selector(menuToggleRecording), keyEquivalent: "")
+        record.target = self
+        if case .transcribing = app.sessionPhase { record.action = nil }
+        menu.addItem(record)
+        menu.addItem(.separator())
+
+        let modes = NSMenu()
+        for mode in app.settings.modes {
+            let item = NSMenuItem(title: mode.name, action: #selector(menuSelectMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.id
+            item.state = mode.id == app.settings.activeModeID ? .on : .off
+            modes.addItem(item)
         }
+        let modeItem = NSMenuItem(title: "Режим: \(app.settings.activeMode.name)", action: nil, keyEquivalent: "")
+        modeItem.submenu = modes
+        menu.addItem(modeItem)
+
+        let mics = NSMenu()
+        let system = NSMenuItem(title: "Системний типовий", action: #selector(menuSelectMic(_:)), keyEquivalent: "")
+        system.target = self
+        system.representedObject = ""
+        system.state = app.settings.selectedMicUID.isEmpty ? .on : .off
+        mics.addItem(system)
+        for dev in app.inputDevices {
+            let item = NSMenuItem(title: dev.name, action: #selector(menuSelectMic(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = dev.uid
+            item.state = app.settings.selectedMicUID == dev.uid ? .on : .off
+            mics.addItem(item)
+        }
+        let micItem = NSMenuItem(title: "Мікрофон: \(app.currentMicrophoneDisplayName)", action: nil, keyEquivalent: "")
+        micItem.submenu = mics
+        menu.addItem(micItem)
+        menu.addItem(.separator())
+
+        let history = NSMenuItem(title: "Історія", action: #selector(menuOpenHistory), keyEquivalent: "")
+        history.target = self
+        menu.addItem(history)
+        let settings = NSMenuItem(title: "Налаштування", action: #selector(menuOpenSettings), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Вийти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
     }
 
-    private func placeStatusPanel() {
-        guard let panel = statusPanel, let host = statusHost else { return }
-        guard let button = statusItem.button, let window = button.window else { return }
-        let anchor = window.convertToScreen(button.frame)
-        host.layoutSubtreeIfNeeded()
-        let full = ceil(host.fittingSize.height)
-        host.setFrameSize(NSSize(width: 300, height: full))
-        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
-        let room = visible.map { anchor.minY - $0.minY - 14 } ?? full
-        let size = NSSize(width: 300, height: min(full, room))
-        var origin = NSPoint(x: anchor.maxX - size.width, y: anchor.minY - size.height - 6)
-        if let visible, origin.x < visible.minX + 8 { origin.x = visible.minX + 8 }
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    @objc private func menuSelectMode(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        AppState.shared.settings.activeModeID = id
     }
 
-    private func watchOutsideClicks() {
-        outsideMonitor.map { NSEvent.removeMonitor($0) }
-        escapeMonitor.map { NSEvent.removeMonitor($0) }
-        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.hideStatusPanel()
-        }
-        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53 {
-                self?.hideStatusPanel()
-                return nil
-            }
-            return event
-        }
-    }
-
-    private func hideStatusPanel() {
-        statusPanel?.orderOut(nil)
-        AppState.shared.statusMenuFocus = ""
-        if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
-        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
-        outsideMonitor = nil
-        escapeMonitor = nil
+    @objc private func menuSelectMic(_ sender: NSMenuItem) {
+        guard let uid = sender.representedObject as? String else { return }
+        AppState.shared.settings.selectedMicUID = uid
     }
 
     private var lastGlyphLevel: CGFloat = -1
