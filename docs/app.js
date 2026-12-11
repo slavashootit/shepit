@@ -3,7 +3,7 @@
     raw: [
       {
         app: 'Telegram, повідомлення',
-        latency: 'Вставка: 240 мс (Parakeet v3)',
+        latency: 'Вставка: 240 мс (Parakeet Ultra)',
         speed: 'Швидкість: 142 сл/хв',
         saved: 'У 3,5 раза швидше за клавіатуру',
         live: 'Привіт надішли будь ласка фінальний монтаж у телеграм…',
@@ -11,7 +11,7 @@
       },
       {
         app: 'Нотатки, ідеї проєкту',
-        latency: 'Вставка: 215 мс (Parakeet v3)',
+        latency: 'Вставка: 215 мс (Parakeet Ultra)',
         speed: 'Швидкість: 156 сл/хв',
         saved: 'Зекономлено 18 секунд на одній фразі',
         live: 'Запиши короткий план релізу спочатку перевіряємо звук на AirPods…',
@@ -44,7 +44,7 @@
     raw: [
       {
         app: 'Telegram, message',
-        latency: 'Pasted in 240 ms (Parakeet v3)',
+        latency: 'Pasted in 240 ms (Parakeet Ultra)',
         speed: 'Speed: 142 wpm',
         saved: '3.5× faster than typing',
         live: 'Hi please send the final edit to Telegram and a GitHub link…',
@@ -52,7 +52,7 @@
       },
       {
         app: 'Notes, project ideas',
-        latency: 'Pasted in 215 ms (Parakeet v3)',
+        latency: 'Pasted in 215 ms (Parakeet Ultra)',
         speed: 'Speed: 156 wpm',
         saved: '18 seconds saved on one phrase',
         live: 'Write down a short release plan first we check the sound on AirPods…',
@@ -88,12 +88,12 @@
         clean: 'Ну слухай давай мабуть перенесемо дзвінок не на вівторок а на середу об одинадцятій',
         en: 'Привіт команді я щойно оновив прототип у фігмі подивіться будь ласка'
       },
-      listening: T.listening,
-      recording: T.recording,
+      listening: 'Слухаю… Відпусти, щоб вставити',
+      recording: 'Запис (16 кГц)…',
       idle: '⌥ Тримати Option',
-      offlineLatency: 'Вставка: 240 мс (Parakeet v3, офлайн)',
+      offlineLatency: 'Вставка: 240 мс (Parakeet Ultra, офлайн)',
       noCheck: 'Вставлено без онлайн-перевірки',
-      localOnly: 'Parakeet v3, офлайн',
+      localOnly: 'Parakeet Ultra, офлайн',
       later: 'ШІ-обробку доробить, коли з’явиться мережа',
       marked: 'В історії позначка «офлайн»',
       noAI: 'Вставлено без ШІ-обробки',
@@ -109,9 +109,9 @@
       listening: 'Listening… Release to paste',
       recording: 'Recording (16 kHz)…',
       idle: '⌥ Hold Option',
-      offlineLatency: 'Pasted in 240 ms (Parakeet v3, offline)',
+      offlineLatency: 'Pasted in 240 ms (Parakeet Ultra, offline)',
       noCheck: 'Pasted without the online check',
-      localOnly: 'Parakeet v3, offline',
+      localOnly: 'Parakeet Ultra, offline',
       later: 'AI processing will run once you are back online',
       marked: 'Marked “offline” in History',
       noAI: 'Pasted without AI processing',
@@ -277,6 +277,8 @@
     });
   }
 
+  const hudMode = document.getElementById('hud-mode');
+
   document.querySelectorAll('[data-demo-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       currentMode = btn.dataset.demoMode;
@@ -284,19 +286,42 @@
       document.querySelectorAll('[data-demo-mode]').forEach((b) => {
         b.setAttribute('aria-selected', String(b === btn));
       });
+      if (hudMode) hudMode.textContent = btn.textContent.trim();
       applySample(currentSample());
     });
   });
 
-  document.querySelectorAll('[data-tour]').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.tour;
-      document.querySelectorAll('[data-tour]').forEach((t) => {
-        t.setAttribute('aria-selected', String(t === tab));
-      });
-      ['stats', 'modes', 'vocab', 'history'].forEach((id) => {
-        const pane = document.getElementById(`pane-${id}`);
-        if (pane) pane.hidden = id !== target;
+  // Interface tour: tabs with arrow-key navigation (roving tabindex)
+  const tourTabs = Array.from(document.querySelectorAll('[data-tour]'));
+  function selectTour(tab, focus) {
+    tourTabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      const pane = document.getElementById(`pane-${t.dataset.tour}`);
+      if (pane) pane.hidden = !on;
+    });
+    if (focus) tab.focus();
+  }
+  tourTabs.forEach((tab, i) => {
+    tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    tab.addEventListener('click', () => selectTour(tab, false));
+    tab.addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      selectTour(tourTabs[(i + step + tourTabs.length) % tourTabs.length], true);
+    });
+  });
+
+  // Screenshot theme switch (dark / light, both rendered by the app)
+  const shot = document.getElementById('shot-home');
+  document.querySelectorAll('[data-shot-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!shot) return;
+      shot.src = shot.dataset[btn.dataset.shotTheme];
+      document.querySelectorAll('[data-shot-theme]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === btn));
       });
     });
   });
