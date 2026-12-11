@@ -6,18 +6,23 @@ import SwiftUI
 enum MenuBarGlyph {
     enum State { case idle, recording, transcribing }
 
-    private static let orange = NSColor(srgbRed: 1.0, green: 0.604, blue: 0.302, alpha: 1)  // #FF9A4D
+    private static let onDarkBar = NSColor(srgbRed: 1.0, green: 0.604, blue: 0.302, alpha: 1)     // #FF9A4D
+    private static let onLightBar = NSColor(srgbRed: 0.949, green: 0.416, blue: 0.106, alpha: 1)   // #F26A1B
 
-    /// Idle and transcribing are template images; recording is painted orange, and the capsule
-    /// fills with the voice so a silent microphone is visible.
+    /// Brand orange in every state, deeper on a light menu bar. Recording adds a red dot, and the
+    /// capsule fills with the voice so a silent microphone is visible.
     static func image(state: State, level: CGFloat = 0, offline: Bool = false) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
-            let color = state == .recording ? orange : NSColor.black
+            // A layer of its own, so the strike-through cuts the glyph and not the menu bar.
+            NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let color = dark ? onDarkBar : onLightBar
             color.set()
             if state == .transcribing {
                 for x in [4.0, 9.0, 14.0] {
                     NSBezierPath(ovalIn: NSRect(x: x - 1.5, y: 7.5, width: 3, height: 3)).fill()
                 }
+                NSGraphicsContext.current?.cgContext.endTransparencyLayer()
                 return true
             }
             let capsule = NSRect(x: 6.6, y: 1.8, width: 4.8, height: 8.6)
@@ -31,6 +36,7 @@ enum MenuBarGlyph {
                 color.setFill()
                 NSRect(x: capsule.minX, y: capsule.maxY - fill, width: capsule.width, height: fill).fill()
                 NSGraphicsContext.restoreGraphicsState()
+                color.set()
             } else {
                 body.fill()
             }
@@ -57,9 +63,14 @@ enum MenuBarGlyph {
                 cut.lineCapStyle = .round
                 cut.stroke()
             }
+            if state == .recording {
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 12.6, y: 0, width: 5.4, height: 5.4)).fill()
+            }
+            NSGraphicsContext.current?.cgContext.endTransparencyLayer()
             return true
         }
-        image.isTemplate = state != .recording
+        image.isTemplate = false
         image.accessibilityDescription = "Шепіт"
         return image
     }
@@ -69,20 +80,15 @@ enum MenuBarGlyph {
         let states = [image(state: .idle), image(state: .recording, level: 0), image(state: .recording, level: 0.7),
                       image(state: .transcribing), image(state: .idle, offline: true)]
         let sheet = NSImage(size: NSSize(width: 500, height: 200), flipped: false) { _ in
-            for (row, back) in [NSColor(white: 0.17, alpha: 1), NSColor(white: 0.92, alpha: 1)].enumerated() {
+            let rows: [(NSColor, NSAppearance.Name)] = [(NSColor(white: 0.17, alpha: 1), .darkAqua),
+                                                        (NSColor(white: 0.92, alpha: 1), .aqua)]
+            for (row, (back, name)) in rows.enumerated() {
                 back.setFill()
                 NSRect(x: 0, y: row * 100, width: 500, height: 100).fill()
-                for (i, glyph) in states.enumerated() {
-                    // Template images are black: tint them as the menu bar would.
-                    let tinted = NSImage(size: glyph.size, flipped: false) { r in
-                        glyph.draw(in: r)
-                        if glyph.isTemplate {
-                            (row == 0 ? NSColor.white : NSColor.black).set()
-                            r.fill(using: .sourceAtop)
-                        }
-                        return true
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                    for (i, glyph) in states.enumerated() {
+                        glyph.draw(in: NSRect(x: i * 100 + 14, y: row * 100 + 14, width: 72, height: 72))
                     }
-                    tinted.draw(in: NSRect(x: i * 100 + 14, y: row * 100 + 14, width: 72, height: 72))
                 }
             }
             return true
