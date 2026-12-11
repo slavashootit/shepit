@@ -934,21 +934,21 @@ struct FlowWrapChips: View {
 
 // MARK: - Update and retired-model banners
 
-/// "Є оновлення" with a one-click install; silent when the app is up to date.
+/// "Є оновлення" with a one-click install, or why the check failed; silent when the app is up to date.
 struct UpdateBannerView: View {
     @ObservedObject var updater: Updater
 
     var body: some View {
         if let release = updater.available {
             HStack(spacing: 10) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .foregroundColor(Theme.accent)
+                Image(systemName: installFailed ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")
+                    .foregroundColor(installFailed ? Theme.danger : Theme.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Є оновлення: Шепіт \(release.version)")
                         .font(.system(size: 12.5, weight: .semibold))
                     Text(subtitle)
                         .font(.system(size: 11.5))
-                        .foregroundColor(installFailed ? Theme.danger : .secondary)
+                        .foregroundColor(installFailed ? .primary : .secondary)
                         .lineLimit(installFailed ? nil : 1)
                         .fixedSize(horizontal: false, vertical: installFailed)
                 }
@@ -967,9 +967,39 @@ struct UpdateBannerView: View {
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 9)
-            .background(Theme.accent.opacity(0.10))
+            .background((installFailed ? Theme.danger : Theme.accent).opacity(0.10))
+        } else if let reason = updater.checkError {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(Theme.warning)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Не вдалося перевірити оновлення")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text("Причина: \(reason). Зараз у тебе \(Updater.current).")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button(isChecking ? "Перевіряю…" : "Перевірити ще раз") { Task { await updater.check() } }
+                    .buttonStyle(.link)
+                    .font(.system(size: 12))
+                    .disabled(isChecking)
+                Button(action: { updater.dismissCheckError() }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Сховати")
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 9)
+            .background(Theme.warning.opacity(0.10))
         }
     }
+
+    private var isChecking: Bool { updater.phase == .checking }
 
     private var isInstalling: Bool {
         if case .installing = updater.phase { return true }
