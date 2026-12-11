@@ -9,6 +9,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case sound = "sound"
     case models = "models"
     case history = "history"
+    case stats = "stats"
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .sound: return "Звук"
         case .models: return "Моделі"
         case .history: return "Історія"
+        case .stats: return "Статистика"
         }
     }
 
@@ -33,6 +35,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .sound: return "speaker.wave.2.fill"
         case .models: return "cpu.fill"
         case .history: return "clock.arrow.circlepath"
+        case .stats: return "chart.bar.fill"
         }
     }
 
@@ -42,9 +45,10 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .modes: return NSColor(calibratedRed: 0.20, green: 0.62, blue: 1.00, alpha: 1)
         case .vocabulary: return NSColor(calibratedRed: 0.16, green: 0.54, blue: 0.96, alpha: 1)
         case .configuration: return NSColor(calibratedRed: 0.56, green: 0.58, blue: 0.64, alpha: 1)
-        case .sound: return NSColor(calibratedRed: 0.22, green: 0.80, blue: 0.62, alpha: 1)
+        case .sound: return NSColor(calibratedRed: 0.95, green: 0.42, blue: 0.11, alpha: 1)
         case .models: return NSColor(calibratedRed: 0.64, green: 0.48, blue: 0.98, alpha: 1)
         case .history: return NSColor(calibratedRed: 0.52, green: 0.44, blue: 0.96, alpha: 1)
+        case .stats: return NSColor(calibratedRed: 0.70, green: 0.32, blue: 0.05, alpha: 1)
         }
     }
 }
@@ -92,8 +96,8 @@ enum EngineChoice: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .hybrid: return "Parakeet v3 + Groq (Гібрид)"
-        case .parakeet: return "Parakeet v3 (Локально)"
+        case .hybrid: return "\(LocalModel.name) + Groq (Гібрид)"
+        case .parakeet: return "\(LocalModel.name) (Локально)"
         case .groq: return "Groq Whisper v3 (Хмара)"
         }
     }
@@ -392,6 +396,8 @@ struct ShepitSettings: Codable, Equatable {
     var allowAnyOptionForPTT: Bool = false
 
     var selectedMicUID: String = "" // "" = System Default
+    /// nil = on. Optional so settings.json written by older builds still decodes.
+    var macMicWithBluetooth: Bool? = nil
 
     var autoGain: Bool = true
     var silenceRemoval: Bool = true
@@ -430,6 +436,7 @@ struct ShepitSettings: Codable, Equatable {
     // Optional so settings saved by older builds still decode; nil means "on"
     var autoStopOnSilence: Bool? = nil
     var autoRedoAfterOffline: Bool? = nil
+    var learnFromEdits: Bool? = nil
 
     var activeMode: ShepitMode {
         modes.first(where: { $0.id == activeModeID }) ?? modes.first ?? ShepitMode.defaultModes[0]
@@ -554,4 +561,13 @@ struct VocabSuggestion: Identifiable, Equatable {
     var to: String
     var count: Int
     var id: String { "\(from.lowercased())\t\(to)" }
+}
+
+/// The local recogniser the worker will load: Ultra when its folder is present, v3 otherwise.
+enum LocalModel {
+    static var name: String {
+        let ultra = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/models/parakeet-ultra-mlx-fp16/model.safetensors")
+        return FileManager.default.fileExists(atPath: ultra.path) ? "Parakeet Ultra" : "Parakeet v3"
+    }
 }

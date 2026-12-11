@@ -9,6 +9,7 @@ Shepit Persistent Recognition Worker
 Протокол: JSON Lines (stdin -> stdout), діагностика -> stderr.
 """
 
+import difflib
 import io
 import json
 import math
@@ -52,13 +53,67 @@ except Exception:
     mx = None
     np = None
 
-DEFAULT_MODEL_DIR = os.path.expanduser("~/.local/share/models/parakeet-tdt-0.6b-v3")
+# Parakeet Ultra is used only when its weights are complete and its config is real JSON.
+# A half-downloaded file must not hide a working v3.
+_MODELS_ROOT = os.path.expanduser("~/.local/share/models")
+_ULTRA_DIR = os.path.join(_MODELS_ROOT, "parakeet-ultra-mlx-fp16")
+_ULTRA_MIN_BYTES = 1_100_000_000
+
+
+def ultra_ready(folder: str) -> bool:
+    weights = os.path.join(folder, "model.safetensors")
+    config = os.path.join(folder, "config.json")
+    try:
+        if not os.path.isfile(weights) or os.path.getsize(weights) <= _ULTRA_MIN_BYTES:
+            return False
+        with open(config, encoding="utf-8") as handle:
+            parsed = json.load(handle)
+        return isinstance(parsed, dict) and bool(parsed)
+    except Exception:
+        return False
+
+
+if ultra_ready(_ULTRA_DIR):
+    DEFAULT_MODEL_DIR, MODEL_NAME = _ULTRA_DIR, "Parakeet Ultra"
+else:
+    DEFAULT_MODEL_DIR, MODEL_NAME = os.path.join(_MODELS_ROOT, "parakeet-tdt-0.6b-v3"), "Parakeet v3"
 KEYS_DIR = os.path.expanduser("~/.config/keys")
 
 LATIN_RE = re.compile(r"[A-Za-z]")
 CYR_RE = re.compile(r"[А-Яа-яІіЇїЄєҐґЁёЫыЭэЪъ]")
 UK_SPEC_RE = re.compile(r"[ІіЇїЄєҐґ]")
 RU_ONLY_RE = re.compile(r"[ЁёЫыЭэЪъ]")
+# Common Russian words spelled without ы/э/ъ/ё: Parakeet slips into them on Ukrainian speech.
+RU_WORDS = {
+    "и", "или", "что", "чтобы", "это", "этот", "эта", "эти", "как", "нет", "еще", "ещё",
+    "он", "она", "оно", "они", "его", "ее", "её", "мне", "меня", "тебя", "нам", "вам",
+    "сейчас", "тоже", "только", "очень", "хорошо", "сегодня", "завтра", "вчера", "когда",
+    "где", "куда", "почему", "потому", "сделать", "делать", "надо", "нужно", "можно",
+    "вообще", "конечно", "спасибо", "пожалуйста", "здесь", "теперь", "было", "будет",
+    "пять", "шесть", "семь", "восемь", "девять", "десять", "сколько",
+    "проверка", "проверяем", "проверить", "проверю", "понял", "поняла", "понятно",
+    "говорю", "говорит", "смотри", "слушай", "давайте", "привет", "пока", "всё", "все",
+    "снова", "опять", "сразу", "потом", "тогда", "так", "вот",
+}
+# "так"/"вот"/"все"/"пока" are also Ukrainian or ambiguous — only counted together with a stronger marker.
+RU_WEAK = {"так", "вот", "все", "пока", "и"}
+
+
+def russian_markers(tokens: list[str]) -> int:
+    strong = 0
+    weak = 0
+    for t in tokens:
+        low = t.lower().strip(".,!?…:;«»\"'()—–-")
+        if not low:
+            continue
+        if RU_ONLY_RE.search(low):
+            strong += 1
+        elif low in RU_WORDS:
+            if low in RU_WEAK:
+                weak += 1
+            else:
+                strong += 1
+    return strong + (weak if strong else 0)
 
 HALLUCINATION_PATTERNS = [
     re.compile(p, re.IGNORECASE)
@@ -174,9 +229,35 @@ def is_hallucination(text: str) -> bool:
     clean = text.strip()
     if not clean:
         return True
+    words = clean.split()
     for pat in HALLUCINATION_PATTERNS:
-        if pat.search(clean) and len(clean.split()) <= 8:
+        if pat.search(clean) and len(words) <= 14:
             return True
+    return False
+
+
+def blip_seconds(held_ms, duration_sec: float) -> float:
+    """Quiet-blip check uses how long the key was held, not the longer audio file."""
+    if held_ms is None:
+        return duration_sec
+    try:
+        return float(held_ms) / 1000.0
+    except (TypeError, ValueError):
+        return duration_sec
+
+
+def groq_invented(local_words: list, groq_text: str, peak: float) -> bool:
+    """Online check on a quiet clip must not replace a short hearing with a made-up sentence."""
+    if is_hallucination(groq_text):
+        return True
+    groq_words = groq_text.split()
+    if not groq_words:
+        return True
+    heard = len(local_words)
+    if peak < 0.05 and len(groq_words) > max(3, heard + 2):
+        return True
+    if 0 < heard <= 3 and len(groq_words) >= max(6, heard * 3):
+        return True
     return False
 
 
@@ -295,11 +376,15 @@ def preprocess_signal(
     if silence_removal:
         idx = np.where(rms > active_threshold)[0]
         if idx.size > 0:
-            pad_frames = 10
+            pad_frames = 18
             start_f = max(0, int(idx[0]) - pad_frames)
-            end_f = min(n_frames, int(idx[-1]) + pad_frames + 1)
             start_sample = start_f * frame_len
-            end_sample = min(samples.size, end_f * frame_len)
+            # The end of a sentence is often much quieter than the rest: judged by the same relative
+            # threshold as the start it swallowed the last words. At the end only real silence goes
+            # (an absolute floor), and a generous margin stays even then.
+            sound = np.where(rms > 0.0032)[0]
+            last = max(int(idx[-1]), int(sound[-1]) if sound.size else 0)
+            end_sample = min(samples.size, (last + 1) * frame_len + int(sr * 1.5))
             if end_sample - start_sample >= int(sr * 0.2):
                 trim_offset_sec = start_sample / sr
                 samples = samples[start_sample:end_sample]
@@ -369,9 +454,10 @@ def detect_language_hint(words: list[dict], requested_lang: str) -> str:
     cyr_chars = len(CYR_RE.findall(joined))
     lat_chars = len(LATIN_RE.findall(joined))
     if cyr_chars >= lat_chars and cyr_chars > 0:
-        if UK_SPEC_RE.search(joined) or not RU_ONLY_RE.search(joined):
-            return "uk"
-        return "ru"
+        # Ukrainian-first: in "auto" Cyrillic is always checked as Ukrainian. Parakeet often renders
+        # Ukrainian speech with Russian spelling; asking Groq for "ru" would only confirm the mistake.
+        # Russian dictation stays possible by setting the mode language to "ru" explicitly.
+        return "uk"
     if lat_chars > 0:
         return "en"
     return "uk"
@@ -394,7 +480,7 @@ def find_suspicious_windows(words: list[dict], lang_hint: str, conf_thresh: floa
             flagged_indices.add(i)
         elif mostly_cyrillic and lang_hint in ("uk", "ru") and re.fullmatch(r"[a-z][a-z']*", token):
             flagged_indices.add(i)
-        if lang_hint == "uk" and RU_ONLY_RE.search(token):
+        if lang_hint == "uk" and russian_markers([token]):
             flagged_indices.add(i)
         if mostly_cyrillic and len(token) >= 2 and re.fullmatch(r"[А-ЯІЇЄҐ]{2,}", token):
             flagged_indices.add(i)
@@ -564,18 +650,41 @@ def _words(s: str) -> list[str]:
     return re.findall(r"\w+", s.lower())
 
 
-def looks_like_answer(raw: str, out: str) -> bool:
-    """Clean mode only removes words, so almost every output word must exist in the raw text.
-    If the model wrote its own reply instead, most words are new — fall back to the raw text."""
-    out_words = _words(out)
+def _fold(s: str) -> list[str]:
+    """Words with spelling noise removed, so a corrected spelling still counts as the same word."""
+    flat = re.sub(r"[’'ʼ`]", "", s.lower()).replace("є", "е").replace("ґ", "г").replace("ё", "е")
+    return re.findall(r"\w+", flat)
+
+
+def looks_like_answer(raw: str, out: str, vocabulary: list[str] | None = None) -> bool:
+    """Clean mode removes words and fixes spelling, so almost every output word must come from the
+    raw text (or the author's dictionary). If the model wrote its own reply instead, most words
+    are new — fall back to the raw text."""
+    out_words = _fold(out)
     if not out_words:
         return True
-    raw_set = set(_words(raw))
-    known = sum(1 for w in out_words if w in raw_set)
-    return known / len(out_words) < 0.7 or len(out_words) > len(_words(raw)) * 1.3 + 3
+    raw_words = _fold(raw)
+    known_set = set(raw_words) | set(_fold(" ".join(vocabulary or [])))
+
+    def known(w: str) -> bool:
+        # A changed case ending or one fixed letter is a correction, not a new word
+        return w in known_set or (len(w) >= 4 and bool(difflib.get_close_matches(w, known_set, n=1, cutoff=0.72)))
+
+    share = sum(1 for w in out_words if known(w)) / len(out_words)
+    return share < 0.7 or len(out_words) > len(raw_words) * 1.3 + 3
 
 
-def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | None) -> str:
+UKRAINIAN_SPELLING_RULES = (
+    " Якщо текст українською, виправ помилки за чинним українським правописом: апостроф "
+    "(«п’ятниця», «комп’ютер»), літеру ґ там, де вона потрібна («ґанок», «аґрус»), «проєкт», "
+    "відмінкові закінчення й узгодження слів, кличний відмінок у звертаннях, коми та інші розділові "
+    "знаки; кальки з російської на кшталт «на протязі», «по замовчуванню», «приймати участь» заміни "
+    "природними відповідниками. Слова автора не переписуй і стиль не прикрашай."
+)
+
+
+def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | None,
+                            vocabulary: list[str] | None = None) -> str:
     if llm_mode == "clean":
         sys_prompt = (
             "Ти редактор живого диктування. Прибери тільки випадкові обмовки, заїкання, "
@@ -583,7 +692,7 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
             "(наприклад «у вівторок, ні, в середу» -> «в середу»). "
             "Збережи мову оригіналу, всі факти, цифри, назви брендів і природний живий голос автора. "
             "Не додавай нічого від себе. Поверни ТІЛЬКИ готовий текст без лапок і коментарів."
-        )
+        ) + UKRAINIAN_SPELLING_RULES
     elif llm_mode == "translate_en":
         sys_prompt = (
             "Translate the dictated text into natural, clear, idiomatic English. "
@@ -594,6 +703,14 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
     else:
         return ""
     sys_prompt = DICTATION_GUARD + sys_prompt
+
+    words = [str(w).strip() for w in (vocabulary or []) if str(w).strip()][:120]
+    if words:
+        sys_prompt += (
+            "\n\nСловник автора — правильне написання його назв і термінів: " + ", ".join(words) + ". "
+            "Якщо в тексті є таке слово, записане на слух, кирилицею чи з помилкою, напиши його саме так. "
+            "Слів зі словника, яких у тексті не було, не додавай."
+        )
 
     if context:
         ctx_parts = []
@@ -612,9 +729,9 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
     return sys_prompt
 
 
-def finalize_llm_output(raw: str, out: str, llm_mode: str) -> tuple[str, str]:
+def finalize_llm_output(raw: str, out: str, llm_mode: str, vocabulary: list[str] | None = None) -> tuple[str, str]:
     out = strip_dictation_tags(out)
-    if not out or (llm_mode == "clean" and looks_like_answer(raw, out)):
+    if not out or (llm_mode == "clean" and looks_like_answer(raw, out, vocabulary)):
         log(f"LLM answered instead of cleaning, keeping raw text: {out[:80]!r}")
         return raw, "failed"
     return out, "applied"
@@ -627,12 +744,13 @@ def apply_llm_postprocess(
     context: dict | None = None,
     online: bool = True,
     budget_sec: float = 5.0,
+    vocabulary: list[str] | None = None,
 ) -> tuple[str, str]:
     """Returns (text, status). status: none | applied | offline | failed.
     The whole step (Groq, then Gemini) shares one wall-clock budget."""
     if not llm_mode or not text.strip():
         return text, "none"
-    sys_prompt = build_llm_system_prompt(llm_mode, custom_prompt, context)
+    sys_prompt = build_llm_system_prompt(llm_mode, custom_prompt, context, vocabulary)
     if not sys_prompt:
         return text, "none"
 
@@ -678,7 +796,7 @@ def apply_llm_postprocess(
 
             out, status = net_call(groq_request, groq_budget, model_id, "Groq")
             if status == "ok" and out:
-                return finalize_llm_output(text, out, llm_mode)
+                return finalize_llm_output(text, out, llm_mode, vocabulary)
             if status in ("timeout", "conn_error"):
                 # The network itself is the problem: another model or provider would only add waiting
                 return text, "offline"
@@ -711,7 +829,7 @@ def apply_llm_postprocess(
 
             out, status = net_call(gemini_request, remaining, model_id, "Gemini")
             if status == "ok" and out:
-                return finalize_llm_output(text, out, llm_mode)
+                return finalize_llm_output(text, out, llm_mode, vocabulary)
             if status in ("timeout", "conn_error"):
                 return text, "offline"
 
@@ -739,8 +857,6 @@ def apply_replacements_and_format(
 
 def diff_corrections(before: list[str], after: list[str]) -> list[dict]:
     """Single-word swaps Groq made over Parakeet — raw material for the learning vocabulary."""
-    import difflib
-
     strip = ".,!?…:;«»\"'()—–-"
     out: list[dict] = []
     matcher = difflib.SequenceMatcher(a=[w.lower().strip(strip) for w in before], b=[w.lower().strip(strip) for w in after], autojunk=False)
@@ -786,11 +902,13 @@ class ParakeetWorker:
         _ = self.model.generate(mel, decoding_config=self.decoding_config)
         mx.clear_cache()
         self.load_time_ms = int((time.perf_counter() - t0) * 1000)
-        log(f"Parakeet v3 loaded & warmed up in {self.load_time_ms} ms")
+        log(f"{MODEL_NAME} loaded & warmed up in {self.load_time_ms} ms")
 
     def run_samples(self, samples):
         self.ensure_loaded()
         sr = self.model.preprocessor_config.sample_rate
+        # A moment of silence after the last word lets the model finish it instead of dropping it
+        samples = np.concatenate([samples, np.zeros(int(sr * 0.6), dtype=np.float32)])
         min_samples = self.model.preprocessor_config.hop_length * 2
         if samples.size < min_samples:
             samples = np.pad(samples, (0, min_samples - samples.size))
@@ -905,7 +1023,8 @@ class ParakeetWorker:
             llm_status = "none"
             if llm_mode:
                 final_text, llm_status = apply_llm_postprocess(
-                    final_text, llm_mode, custom_prompt, context=context, online=online, budget_sec=llm_budget
+                    final_text, llm_mode, custom_prompt, context=context, online=online, budget_sec=llm_budget,
+                    vocabulary=vocabulary,
                 )
             final_text = apply_replacements_and_format(final_text, replacements, autocapitalize)
             return {
@@ -968,8 +1087,14 @@ class ParakeetWorker:
         if not has_voice:
             return no_voice(duration_sec)
 
+        # A short, quiet blip (key brush, breath, mic click) makes Parakeet hallucinate
+        # phrases like "And more." Real speech in our history peaks ≥ 0.1; these blips ~0.04.
+        raw_peak = float(np.max(np.abs(raw_samples - float(np.mean(raw_samples))))) if raw_samples.size else 0.0
+        if blip_seconds(req.get("held_ms"), duration_sec) < 1.0 and raw_peak < 0.06:
+            return no_voice(duration_sec)
+
         groq_assisted = False
-        engine_used = "Parakeet v3"
+        engine_used = MODEL_NAME
         net_status = "not_needed"
         corrections: list[dict] = []
 
@@ -987,21 +1112,21 @@ class ParakeetWorker:
                 net_status = "ok" if g_text else ("failed" if g_status in ("http_error", "empty") else "timeout")
             else:
                 net_status = "offline"
-            if g_text:
+            if g_text and not groq_invented([], g_text, raw_peak):
                 raw_text = g_text
                 engine_used = "Groq Whisper v3"
                 groq_assisted = True
             else:
                 res = self.run_samples(samples)
                 raw_text = getattr(res, "text", "").replace("<unk>", "").strip()
-                engine_used = "Parakeet v3 (офлайн-резерв)"
+                engine_used = f"{MODEL_NAME} (офлайн-резерв)"
                 if not raw_text:
-                    return no_voice(duration_sec, "Parakeet v3")
+                    return no_voice(duration_sec, MODEL_NAME)
         else:
             res = self.run_samples(samples)
             words = extract_words(res)
             if not words:
-                return no_voice(duration_sec, "Parakeet v3")
+                return no_voice(duration_sec, MODEL_NAME)
 
             raw_text = " ".join(w["w"] for w in words)
 
@@ -1023,11 +1148,15 @@ class ParakeetWorker:
                             net_status = "failed"
                         else:
                             net_status = "ok"
-                        if g_full and len(g_full.split()) >= max(1, int(len(words) * 0.78)):
+                        if (
+                            g_full
+                            and not groq_invented([w["w"] for w in words], g_full, raw_peak)
+                            and len(g_full.split()) >= max(1, int(len(words) * 0.78))
+                        ):
                             corrections = diff_corrections([w["w"] for w in words], g_full.split())
                             raw_text = g_full
                             groq_assisted = True
-                            engine_used = "Parakeet v3 + Groq"
+                            engine_used = f"{MODEL_NAME} + Groq"
                     else:
                         max_windows = 6 if is_file else 2
                         target_windows = windows[:max_windows]
@@ -1101,7 +1230,7 @@ class ParakeetWorker:
                                     groq_assisted = True
                             if groq_assisted:
                                 raw_text = " ".join(cur_words)
-                                engine_used = "Parakeet v3 + Groq"
+                                engine_used = f"{MODEL_NAME} + Groq"
 
         return finish(raw_text, duration_sec, engine_used, groq_assisted, net_status, corrections)
 
@@ -1119,6 +1248,7 @@ class ParakeetWorker:
             context=None,
             online=bool(req.get("online", True)),
             budget_sec=20.0,
+            vocabulary=req.get("vocabulary") or [],
         )
         out = apply_replacements_and_format(
             out, req.get("replacements") or [], bool(req.get("autocapitalize", True))

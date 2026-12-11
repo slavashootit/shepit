@@ -1,25 +1,29 @@
-/* Hallmark: genre=atmospheric; fonts=Cormorant Garamond, Onest */
+/* Shepit brand: warm near-black desk, orange accent (#FF9A4D) — taken from Sources/Theme.swift */
 :root {
-  --color-paper: #13181c;
-  --color-paper-2: #1a2126;
-  --color-paper-3: #222b32;
-  --color-paper-4: #2a353d;
-  --color-bloom-1: rgba(53, 212, 154, 0.07);
-  --color-bloom-2: rgba(53, 212, 154, 0.04);
+  --color-paper: #12100e;
+  --color-paper-2: #1b1815;
+  --color-paper-3: #24201c;
+  --color-paper-4: #2e2924;
+  --color-bloom-1: rgba(255, 154, 77, 0.075);
+  --color-bloom-2: rgba(242, 106, 27, 0.04);
 
-  --color-ink: #edf3f0;
-  --color-ink-2: #c2cfca;
-  --color-muted: #96a6a0;
-  --color-rule: #2c3840;
-  --color-rule-strong: #3a4953;
+  --color-ink: #f4eee7;
+  --color-ink-2: #d6cdc3;
+  --color-muted: #a89c90;
+  --color-rule: #2f2a25;
+  --color-rule-strong: #443c35;
 
-  --color-accent: #35d49a;
-  --color-accent-hover: #4be0aa;
-  --color-accent-soft: rgba(53, 212, 154, 0.14);
-  --color-accent-ink: #0d1f18;
-  --color-focus: #4be0aa;
+  --color-accent: #ff9a4d;
+  --color-accent-hover: #ffb070;
+  --color-accent-light: #ffd09a;
+  --color-accent-deep: #f26a1b;
+  --color-accent-soft: rgba(255, 154, 77, 0.14);
+  --color-accent-ink: #2b1200;
+  --color-focus: #ffd09a;
+  --color-warning: #f2cc4d;
+  --color-danger: #fa5c57;
 
-  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-display: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
 
   --radius-sm: 8px;
@@ -107,7 +111,7 @@ button:disabled,
   border-radius: var(--radius-sm);
   background: var(--color-accent);
   color: var(--color-accent-ink);
-  font-weight: 600;
+  font-weight: 500;
   transform: translateY(-160%);
   transition: transform 0.16s ease-out;
   z-index: 100;
@@ -275,17 +279,17 @@ h3 {
 h1 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2.65rem, 4.6vw, 4.1rem);
+  font-size: clamp(2.4rem, 4.4vw, 3.9rem);
   line-height: 1.04;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 
 h2 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2.05rem, 3.3vw, 2.95rem);
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
   line-height: 1.1;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.025em;
 }
 
 h3 {
@@ -613,6 +617,8 @@ li {
 
 .ledger-value {
   font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.02em;
   font-size: clamp(2rem, 2.8vw, 2.6rem);
   line-height: 1.05;
   color: var(--color-ink);
@@ -1096,13 +1102,13 @@ li {
 .hud-bar[data-recording="true"] {
   box-shadow:
     inset 0 0 0 1px var(--color-accent),
-    0 0 calc(6px + 22px * var(--level)) rgba(53, 212, 154, calc(0.12 + 0.45 * var(--level)));
+    0 0 calc(6px + 22px * var(--level)) rgba(255, 154, 77, calc(0.12 + 0.45 * var(--level)));
 }
 
 .hud-bar[data-offline="true"][data-recording="true"] {
   box-shadow:
     inset 0 0 0 1px var(--color-rule-strong),
-    0 0 calc(6px + 22px * var(--level)) rgba(150, 166, 160, calc(0.10 + 0.35 * var(--level)));
+    0 0 calc(6px + 22px * var(--level)) rgba(168, 156, 144, calc(0.10 + 0.35 * var(--level)));
 }
 
 .hud-bar[data-offline="true"] .rec-indicator,
@@ -1173,7 +1179,7 @@ li {
   background: var(--color-paper-4);
   font-size: 0.86rem;
   color: var(--color-ink);
-  box-shadow: 0 0 18px rgba(150, 166, 160, 0.18);
+  box-shadow: 0 0 18px rgba(168, 156, 144, 0.18);
 }
 
 .mini-pill-note {
@@ -1413,6 +1419,149 @@ li {
 
 @media (max-width: 420px) {
   .btn-long {
+    display: none;
+  }
+}
+
+/* Real app screenshots (rendered by the app itself: Shepit --snapshot) */
+.showcase {
+  padding: 8px 0 72px;
+}
+
+.shot-frame {
+  margin: 0;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--color-paper-2);
+  box-shadow: 0 0 0 1px var(--color-rule-strong), 0 40px 90px -30px rgba(0, 0, 0, 0.75);
+}
+
+.shot-frame img {
+  width: 100%;
+  height: auto;
+}
+
+.shot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.shot-caption {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+  max-width: 60ch;
+}
+
+.seg {
+  display: inline-flex;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-2);
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+
+.seg button {
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  font-size: 0.86rem;
+  color: var(--color-ink-2);
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--color-paper-4);
+  color: var(--color-ink);
+}
+
+/* Recording pill states on a desktop-coloured backdrop (as the app renders them) */
+.pill-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 40px;
+}
+
+.pill-state {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-paper-2);
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+
+.pill-state .pill-stage {
+  display: grid;
+  place-items: center;
+  min-height: 132px;
+  border-radius: var(--radius-md);
+  background: #6f7f97;
+  padding: 12px;
+}
+
+.pill-state img {
+  width: auto;
+  max-width: 100%;
+  max-height: 108px;
+}
+
+.pill-state figcaption {
+  font-size: 0.92rem;
+  color: var(--color-ink-2);
+}
+
+.pill-state figcaption strong {
+  display: block;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+/* Hero demo pill: microphone puck + mode name, like the real one */
+.hud-mic {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 154, 77, 0.2);
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.hud-mode {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+/* Interface tour with screenshots */
+.tour-shot {
+  margin: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--color-rule-strong);
+}
+
+.tour-shot img {
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 720px) {
+  .pill-board {
+    grid-template-columns: 1fr;
+  }
+
+  .hud-mode {
     display: none;
   }
 }

@@ -1,186 +1,60 @@
 import AppKit
 import SwiftUI
-import Combine
 
-// MARK: - Vector App Icon Renderer (1024x1024 macOS Squircle)
-
-enum AppIconGenerator {
-    static func writePNG(to path: String) -> Bool {
-        let size = 1024
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: size,
-            pixelsHigh: size,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return false }
-
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        guard let ctx = NSGraphicsContext.current?.cgContext else {
-            NSGraphicsContext.restoreGraphicsState()
-            return false
-        }
-
-        let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        ctx.clear(rect)
-
-        let inset: CGFloat = 92
-        let cardRect = rect.insetBy(dx: inset, dy: inset)
-        let cornerRadius: CGFloat = 196
-        let squircle = CGPath(roundedRect: cardRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-
-        // Outer drop shadow
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -22), blur: 44, color: NSColor.black.withAlphaComponent(0.45).cgColor)
-        ctx.addPath(squircle)
-        ctx.setFillColor(NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.12, alpha: 1.0).cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        // Clipped squircle interior
-        ctx.saveGState()
-        ctx.addPath(squircle)
-        ctx.clip()
-
-        let space = CGColorSpaceCreateDeviceRGB()
-        let bgColors = [
-            NSColor(calibratedRed: 0.12, green: 0.14, blue: 0.21, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.05, green: 0.06, blue: 0.09, alpha: 1.0).cgColor
-        ] as CFArray
-        if let bgGrad = CGGradient(colorsSpace: space, colors: bgColors, locations: [0.0, 1.0]) {
-            ctx.drawLinearGradient(
-                bgGrad,
-                start: CGPoint(x: cardRect.midX, y: cardRect.maxY),
-                end: CGPoint(x: cardRect.midX, y: cardRect.minY),
-                options: []
-            )
-        }
-
-        // Ambient emerald-indigo aura glow in center
-        let glowColors = [
-            NSColor(calibratedRed: 0.18, green: 0.84, blue: 0.68, alpha: 0.26).cgColor,
-            NSColor(calibratedRed: 0.18, green: 0.84, blue: 0.68, alpha: 0.06).cgColor,
-            NSColor.clear.cgColor
-        ] as CFArray
-        if let glowGrad = CGGradient(colorsSpace: space, colors: glowColors, locations: [0.0, 0.55, 1.0]) {
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-            ctx.drawRadialGradient(
-                glowGrad,
-                startCenter: center,
-                startRadius: 20,
-                endCenter: center,
-                endRadius: 360,
-                options: []
-            )
-        }
-
-        // «Ш у хвилі»: three tall bars between two short ones — a waveform that reads as the letter Ш
-        let heights: [CGFloat] = [190, 470, 470, 470, 190]
-        let barWidth: CGFloat = 70
-        let spacing: CGFloat = 46
-        let totalWidth = CGFloat(heights.count) * barWidth + CGFloat(heights.count - 1) * spacing
-        let startX = rect.midX - totalWidth / 2.0
-
-        let barGradColors = [
-            NSColor(calibratedRed: 0.45, green: 0.98, blue: 0.80, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.16, green: 0.80, blue: 0.62, alpha: 1.0).cgColor
-        ] as CFArray
-        let barGrad = CGGradient(colorsSpace: space, colors: barGradColors, locations: [0.0, 1.0])
-
-        for (i, h) in heights.enumerated() {
-            let x = startX + CGFloat(i) * (barWidth + spacing)
-            let y = rect.midY - h / 2.0
-            let barRect = CGRect(x: x, y: y, width: barWidth, height: h)
-            let barPath = CGPath(roundedRect: barRect, cornerWidth: barWidth / 2.0, cornerHeight: barWidth / 2.0, transform: nil)
-
-            ctx.saveGState()
-            ctx.setShadow(
-                offset: CGSize(width: 0, height: -6),
-                blur: 22,
-                color: NSColor(calibratedRed: 0.22, green: 0.86, blue: 0.70, alpha: 0.38).cgColor
-            )
-            ctx.addPath(barPath)
-            ctx.clip()
-            if let barGrad {
-                ctx.drawLinearGradient(
-                    barGrad,
-                    start: CGPoint(x: barRect.midX, y: cardRect.maxY - 120),
-                    end: CGPoint(x: barRect.midX, y: cardRect.minY + 120),
-                    options: []
-                )
-            }
-            ctx.restoreGState()
-        }
-
-        ctx.restoreGState()
-
-        // Crisp inner glass rim
-        ctx.saveGState()
-        ctx.addPath(squircle)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.15).cgColor)
-        ctx.setLineWidth(4.0)
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        NSGraphicsContext.restoreGraphicsState()
-
-        guard let pngData = rep.representation(using: .png, properties: [:]) else { return false }
-        do {
-            try pngData.write(to: URL(fileURLWithPath: path))
-            return true
-        } catch {
-            return false
-        }
-    }
-}
-
-// MARK: - Menu bar glyph («Ш у хвилі», drawn in code so it differs from the stock waveform symbol)
+// MARK: - Menu bar glyph (the microphone of the app icon, in an 18-point box)
 
 enum MenuBarGlyph {
     enum State { case idle, recording, transcribing }
 
-    /// Resting bar heights as a share of the glyph height: short, tall, tall, tall, short.
-    private static let rest: [CGFloat] = [0.38, 1.0, 1.0, 1.0, 0.38]
+    private static let onDarkBar = NSColor(srgbRed: 1.0, green: 0.604, blue: 0.302, alpha: 1)     // #FF9A4D
+    private static let onLightBar = NSColor(srgbRed: 0.949, green: 0.416, blue: 0.106, alpha: 1)   // #F26A1B
 
+    /// Brand orange in every state, deeper on a light menu bar. Recording adds a red dot, and the
+    /// capsule fills with the voice so a silent microphone is visible.
     static func image(state: State, level: CGFloat = 0, offline: Bool = false) -> NSImage {
-        let size = NSSize(width: 19, height: 16)
-        let image = NSImage(size: size, flipped: false) { rect in
-            NSColor.black.setFill()
-            let barW: CGFloat = 2.2
-            let gap: CGFloat = 1.7
-            let total = CGFloat(rest.count) * barW + CGFloat(rest.count - 1) * gap
-            let x0 = rect.midX - total / 2
-            let maxH = rect.height - 2
-            for (i, share) in rest.enumerated() {
-                var h = share * maxH
-                switch state {
-                case .idle:
-                    break
-                case .recording:
-                    // Bars follow the voice: quiet → resting letter, loud → every bar stretches
-                    let wobble = 0.55 + 0.45 * abs(sin(CGFloat(i) * 1.9 + level * 9))
-                    h = max(3, maxH * (0.30 + 0.70 * min(1, level * 1.6) * wobble))
-                case .transcribing:
-                    h = barW
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
+            // A layer of its own, so the strike-through cuts the glyph and not the menu bar.
+            NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let color = dark ? onDarkBar : onLightBar
+            color.set()
+            if state == .transcribing {
+                for x in [4.0, 9.0, 14.0] {
+                    NSBezierPath(ovalIn: NSRect(x: x - 1.5, y: 7.5, width: 3, height: 3)).fill()
                 }
-                let bar = NSRect(x: x0 + CGFloat(i) * (barW + gap), y: rect.midY - h / 2, width: barW, height: h)
-                NSBezierPath(roundedRect: bar, xRadius: barW / 2, yRadius: barW / 2).fill()
+                NSGraphicsContext.current?.cgContext.endTransparencyLayer()
+                return true
             }
+            let capsule = NSRect(x: 6.6, y: 1.8, width: 4.8, height: 8.6)
+            let body = NSBezierPath(roundedRect: capsule, xRadius: 2.4, yRadius: 2.4)
             if state == .recording {
-                // Solid dot marks an active recording even in silence
-                NSBezierPath(ovalIn: NSRect(x: rect.maxX - 4.2, y: rect.maxY - 4.2, width: 4.2, height: 4.2)).fill()
+                color.withAlphaComponent(0.4).setFill()
+                body.fill()
+                NSGraphicsContext.saveGraphicsState()
+                body.addClip()
+                let fill = capsule.height * (0.35 + 0.65 * min(1, level * 1.6))
+                color.setFill()
+                NSRect(x: capsule.minX, y: capsule.maxY - fill, width: capsule.width, height: fill).fill()
+                NSGraphicsContext.restoreGraphicsState()
+                color.set()
+            } else {
+                body.fill()
             }
+            let stand = NSBezierPath()
+            stand.move(to: NSPoint(x: 4, y: 8.6))
+            stand.appendArc(withCenter: NSPoint(x: 9, y: 8.6), radius: 5, startAngle: 180, endAngle: 0, clockwise: true)
+            stand.move(to: NSPoint(x: 9, y: 13.6))
+            stand.line(to: NSPoint(x: 9, y: 16.2))
+            stand.move(to: NSPoint(x: 6.4, y: 16.2))
+            stand.line(to: NSPoint(x: 11.6, y: 16.2))
+            stand.lineWidth = 1.6
+            stand.lineCapStyle = .round
+            stand.stroke()
             if offline && state == .idle {
                 // Strike-through: no network, local model only
                 let cut = NSBezierPath()
-                cut.move(to: NSPoint(x: rect.minX + 2.5, y: rect.minY + 1.5))
-                cut.line(to: NSPoint(x: rect.maxX - 2.5, y: rect.maxY - 1.5))
+                cut.move(to: NSPoint(x: rect.minX + 2.5, y: rect.maxY - 2.5))
+                cut.line(to: NSPoint(x: rect.maxX - 2.5, y: rect.minY + 2.5))
                 NSGraphicsContext.current?.compositingOperation = .destinationOut
                 cut.lineWidth = 3.6
                 cut.stroke()
@@ -189,18 +63,45 @@ enum MenuBarGlyph {
                 cut.lineCapStyle = .round
                 cut.stroke()
             }
+            if state == .recording {
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 12.6, y: 0, width: 5.4, height: 5.4)).fill()
+            }
+            NSGraphicsContext.current?.cgContext.endTransparencyLayer()
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = false
         image.accessibilityDescription = "Шепіт"
         return image
+    }
+
+    /// Developer tool: every state on a dark and a light strip, enlarged, for review.
+    static func writeSheet(to path: String) {
+        let states = [image(state: .idle), image(state: .recording, level: 0), image(state: .recording, level: 0.7),
+                      image(state: .transcribing), image(state: .idle, offline: true)]
+        let sheet = NSImage(size: NSSize(width: 500, height: 200), flipped: false) { _ in
+            let rows: [(NSColor, NSAppearance.Name)] = [(NSColor(white: 0.17, alpha: 1), .darkAqua),
+                                                        (NSColor(white: 0.92, alpha: 1), .aqua)]
+            for (row, (back, name)) in rows.enumerated() {
+                back.setFill()
+                NSRect(x: 0, y: row * 100, width: 500, height: 100).fill()
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                    for (i, glyph) in states.enumerated() {
+                        glyph.draw(in: NSRect(x: i * 100 + 14, y: row * 100 + 14, width: 72, height: 72))
+                    }
+                }
+            }
+            return true
+        }
+        guard let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return }
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }
 
 // MARK: - Application Delegate & Menu Bar Controller
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var mainWindow: NSWindow?
 
@@ -210,7 +111,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupStatusBarItem()
 
         app.onMenuStateChanged = { [weak self] in
-            self?.rebuildStatusMenu()
             self?.updateStatusButtonIcon()
         }
         app.onVoiceLevelChanged = { [weak self] level in
@@ -227,15 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             app.hotkeyManager.stop()
             app.engine.shutdown()
         }
-        updaterObserver = app.updater.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.rebuildStatusMenu() }
-        }
         app.updater.start()
 
         showMainWindow()
     }
 
-    private var updaterObserver: AnyCancellable?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow()
@@ -271,16 +167,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         AppState.shared.reloadStats()
         AppState.shared.reloadHistory()
+        // Dock icon only while the window is open
+        NSApp.setActivationPolicy(.regular)
         mainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === mainWindow else { return }
+        // Red cross: hide from Dock, keep running in the menu bar
+        NSApp.setActivationPolicy(.accessory)
+    }
+
     // MARK: - Menu Bar Status Item
 
+    /// A short native menu: record, mode, microphone, and the way into the app.
+    /// The system menu always fits the screen, so nothing gets cut off.
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         updateStatusButtonIcon()
-        rebuildStatusMenu()
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        let app = AppState.shared
+        app.refreshDevices()
+        menu.removeAllItems()
+        menu.addItem(.sectionHeader(title: "Шепіт · диктування"))
+
+        let recordTitle: String
+        switch app.sessionPhase {
+        case .idle: recordTitle = "Почати запис"
+        case .recording: recordTitle = "Зупинити запис"
+        case .transcribing: recordTitle = "Розпізнавання…"
+        }
+        let record = NSMenuItem(title: recordTitle, action: #selector(menuToggleRecording), keyEquivalent: "")
+        record.target = self
+        if case .transcribing = app.sessionPhase { record.action = nil }
+        menu.addItem(record)
+        menu.addItem(.separator())
+
+        let modes = NSMenu()
+        for mode in app.settings.modes {
+            let item = NSMenuItem(title: mode.name, action: #selector(menuSelectMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.id
+            item.state = mode.id == app.settings.activeModeID ? .on : .off
+            modes.addItem(item)
+        }
+        let modeItem = NSMenuItem(title: "Режим: \(app.settings.activeMode.name)", action: nil, keyEquivalent: "")
+        modeItem.submenu = modes
+        menu.addItem(modeItem)
+
+        let mics = NSMenu()
+        let system = NSMenuItem(title: "Системний типовий", action: #selector(menuSelectMic(_:)), keyEquivalent: "")
+        system.target = self
+        system.representedObject = ""
+        system.state = app.settings.selectedMicUID.isEmpty ? .on : .off
+        mics.addItem(system)
+        for dev in app.inputDevices {
+            let item = NSMenuItem(title: dev.name, action: #selector(menuSelectMic(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = dev.uid
+            item.state = app.settings.selectedMicUID == dev.uid ? .on : .off
+            mics.addItem(item)
+        }
+        let micItem = NSMenuItem(title: "Мікрофон: \(app.currentMicrophoneDisplayName)", action: nil, keyEquivalent: "")
+        micItem.submenu = mics
+        menu.addItem(micItem)
+        menu.addItem(.separator())
+
+        let history = NSMenuItem(title: "Історія", action: #selector(menuOpenHistory), keyEquivalent: "")
+        history.target = self
+        menu.addItem(history)
+        let settings = NSMenuItem(title: "Налаштування", action: #selector(menuOpenSettings), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Вийти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
+    }
+
+    @objc private func menuSelectMode(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        AppState.shared.settings.activeModeID = id
+    }
+
+    @objc private func menuSelectMic(_ sender: NSMenuItem) {
+        guard let uid = sender.representedObject as? String else { return }
+        AppState.shared.settings.selectedMicUID = uid
     }
 
     private var lastGlyphLevel: CGFloat = -1
@@ -309,119 +286,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem?.button?.image = MenuBarGlyph.image(state: .recording, level: stepped)
     }
 
-    private func rebuildStatusMenu() {
-        let app = AppState.shared
-        let menu = NSMenu()
-
-        let recTitle: String
-        switch app.sessionPhase {
-        case .idle: recTitle = "Почати запис"
-        case .recording: recTitle = "Зупинити запис"
-        case .transcribing: recTitle = "Розпізнавання…"
-        }
-        let toggleItem = NSMenuItem(title: recTitle, action: #selector(menuToggleRecording), keyEquivalent: "")
-        toggleItem.target = self
-        menu.addItem(toggleItem)
-
-        let fileItem = NSMenuItem(title: "Розпізнати файл…", action: #selector(menuTranscribeFile), keyEquivalent: "")
-        fileItem.target = self
-        menu.addItem(fileItem)
-
-        let histItem = NSMenuItem(title: "Історія…", action: #selector(menuOpenHistory), keyEquivalent: "")
-        histItem.target = self
-        menu.addItem(histItem)
-
-        // Recent pastes submenu
-        let recentItems = app.recentPastes
-        if !recentItems.isEmpty {
-            let recentSub = NSMenu()
-            for item in recentItems {
-                let preview = item.text.prefix(60) + (item.text.count > 60 ? "…" : "")
-                let mi = NSMenuItem(title: String(preview), action: #selector(menuCopyRecentItem(_:)), keyEquivalent: "")
-                mi.target = self
-                mi.representedObject = item.text
-                recentSub.addItem(mi)
-            }
-            let recentParent = NSMenuItem(title: "Останні репліки", action: nil, keyEquivalent: "")
-            recentParent.submenu = recentSub
-            menu.addItem(recentParent)
-        }
-
-        let setItem = NSMenuItem(title: "Налаштування…", action: #selector(menuOpenSettings), keyEquivalent: ",")
-        setItem.target = self
-        menu.addItem(setItem)
-
-        menu.addItem(.separator())
-
-        // Modes Submenu
-        let modeSub = NSMenu()
-        for m in app.settings.modes {
-            let mi = NSMenuItem(title: m.name, action: #selector(menuSelectMode(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.representedObject = m.id
-            mi.state = (m.id == app.settings.activeModeID) ? .on : .off
-            modeSub.addItem(mi)
-        }
-        let modeParent = NSMenuItem(title: "Режим: \(app.settings.activeMode.name)", action: nil, keyEquivalent: "")
-        modeParent.submenu = modeSub
-        menu.addItem(modeParent)
-
-        // Microphones Submenu (just like screenshot #1: HyperX Quadcast (Default) >)
-        let micSub = NSMenu()
-        let sysDef = NSMenuItem(title: "Системний типовий", action: #selector(menuSelectMic(_:)), keyEquivalent: "")
-        sysDef.target = self
-        sysDef.representedObject = ""
-        sysDef.state = app.settings.selectedMicUID.isEmpty ? .on : .off
-        micSub.addItem(sysDef)
-        micSub.addItem(.separator())
-
-        for dev in app.inputDevices {
-            let title = dev.isDefault ? "\(dev.name) (Типовий)" : dev.name
-            let di = NSMenuItem(title: title, action: #selector(menuSelectMic(_:)), keyEquivalent: "")
-            di.target = self
-            di.representedObject = dev.uid
-            di.state = (app.settings.selectedMicUID == dev.uid) ? .on : .off
-            micSub.addItem(di)
-        }
-        let micParent = NSMenuItem(title: app.currentMicrophoneDisplayName, action: nil, keyEquivalent: "")
-        micParent.submenu = micSub
-        menu.addItem(micParent)
-
-        menu.addItem(.separator())
-
-        let dashItem = NSMenuItem(title: "Відкрити «Шепіт»", action: #selector(menuOpenHome), keyEquivalent: "")
-        dashItem.target = self
-        menu.addItem(dashItem)
-
-        let restartEngineItem = NSMenuItem(title: "Перезапустити MLX-воркер", action: #selector(menuRestartWorker), keyEquivalent: "")
-        restartEngineItem.target = self
-        menu.addItem(restartEngineItem)
-
-        menu.addItem(.separator())
-
-        let updater = app.updater
-        if let release = updater.available {
-            let title: String
-            if case .installing(let text) = updater.phase { title = text } else { title = "Оновити до \(release.version)" }
-            let upItem = NSMenuItem(title: "⬆︎ Є оновлення · \(title)", action: #selector(menuInstallUpdate), keyEquivalent: "")
-            upItem.target = self
-            menu.addItem(upItem)
-        } else {
-            let checkItem = NSMenuItem(title: updater.phase == .checking ? "Перевіряю оновлення…" : "Перевірити оновлення",
-                                       action: #selector(menuCheckUpdates), keyEquivalent: "")
-            checkItem.target = self
-            menu.addItem(checkItem)
-        }
-
-        let verItem = NSMenuItem(title: "Шепіт \(Updater.current) · Apple Silicon", action: nil, keyEquivalent: "")
-        verItem.isEnabled = false
-        menu.addItem(verItem)
-
-        let quitItem = NSMenuItem(title: "Вийти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quitItem)
-
-        statusItem?.menu = menu
-    }
 
     // MARK: - Standard macOS App Menu (Enables Cmd+C/V/X/A in TextFields + Cmd+, / Cmd+W / Cmd+Q)
 
@@ -487,13 +351,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Menu Actions
 
-    @objc private func menuInstallUpdate() {
-        AppState.shared.updater.install()
-    }
-
-    @objc private func menuCheckUpdates() {
-        Task { await AppState.shared.updater.check() }
-    }
 
     @objc private func menuToggleRecording() {
         AppState.shared.toggleRecordingFromMenuOrButton()
@@ -518,29 +375,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showMainWindow()
     }
 
-    @objc private func menuRestartWorker() {
-        AppState.shared.engine.restartWorker()
-    }
-
-    @objc private func menuSelectMode(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? String {
-            AppState.shared.settings.activeModeID = id
-            rebuildStatusMenu()
-        }
-    }
-
-    @objc private func menuSelectMic(_ sender: NSMenuItem) {
-        if let uid = sender.representedObject as? String {
-            AppState.shared.settings.selectedMicUID = uid
-            rebuildStatusMenu()
-        }
-    }
-
-    @objc private func menuCopyRecentItem(_ sender: NSMenuItem) {
-        if let text = sender.representedObject as? String {
-            TextInserter.copyToClipboard(text)
-        }
-    }
 }
 
 // MARK: - Entry Point
@@ -552,9 +386,9 @@ struct ShepitMain {
 
     static func main() {
         let args = CommandLine.arguments
-        if args.count >= 3 && args[1] == "--icon" {
-            let ok = AppIconGenerator.writePNG(to: args[2])
-            exit(ok ? 0 : 1)
+        if args.count >= 3 && args[1] == "--glyphs" {
+            MenuBarGlyph.writeSheet(to: args[2])
+            exit(0)
         }
 
         if args.count >= 4 && args[1] == "--snapshot" {

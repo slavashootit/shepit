@@ -45,13 +45,46 @@ enum SnapshotTool {
 
     static func runMainWindow(outDir: String) {
         let app = AppState.shared
+        AppState.snapshotSamples = deskSamples()
+        app.reloadHistory()
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         for dark in [true, false] {
             for section in AppSection.allCases {
+                app.historySearch = ""
                 app.selectedSection = section
                 let name = "\(section.rawValue)_\(dark ? "dark" : "light").png"
                 render(MainDashboardView(app: app), size: NSSize(width: 960, height: 650), dark: dark, to: "\(outDir)/\(name)")
             }
+            app.historySearch = ""
+            app.selectedSection = .home
+            app.reloadHistory()
         }
+    }
+
+    /// Invented phrases so the desk can be reviewed without anyone's real history.
+    private static func deskSamples() -> [RecordingItem] {
+        let cal = Calendar.current
+        func at(daysAgo: Int, hour: Int, minute: Int) -> Date {
+            let day = cal.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+            return cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
+        func item(id: String, when: Date, app: String, mode: String, text: String) -> RecordingItem {
+            RecordingItem(
+                id: id, timestamp: when, durationMs: 4200, wordCount: text.split(whereSeparator: \.isWhitespace).count,
+                charCount: text.count, processingMs: 250, appName: app, appBundleID: "", modeName: mode,
+                engineUsed: "Parakeet Ultra", text: text, rawText: text, audioFile: "", noVoice: false,
+                fromFile: false, groqAssisted: false
+            )
+        }
+        return [
+            item(id: "snap-1", when: at(daysAgo: 0, hour: 14, minute: 2), app: "Cursor", mode: "Чиста думка",
+                 text: "Треба замінити акаунт у цьому додатку, бо старий уже не пускає."),
+            item(id: "snap-2", when: at(daysAgo: 0, hour: 13, minute: 41), app: "Пошта", mode: "Діловий тон",
+                 text: "Добрий день. Лізинг підтвердили, відвантаження плануємо на четвер."),
+            item(id: "snap-3", when: at(daysAgo: 0, hour: 11, minute: 18), app: "Нотатки", mode: "Список задач",
+                 text: "Купити каву, перевірити мікрофон перед дзвінком і віддати монтаж."),
+            item(id: "snap-4", when: at(daysAgo: 1, hour: 18, minute: 6), app: "Cursor", mode: "Чиста думка",
+                 text: "Поставте апостроф у слові «з’явиться» і приберіть «ну» на початку.")
+        ]
     }
 }

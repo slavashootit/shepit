@@ -3,8 +3,8 @@ import Foundation
 
 /// Self-update from GitHub Releases.
 /// Checks `releases/latest` at launch and every 6 hours; when a newer version is out, the app shows
-/// "Є оновлення" with a button. Installing downloads the release .zip, checks it is really this app,
-/// keeps the same code signature (so macOS does not drop Microphone / Accessibility permissions),
+/// "Є оновлення" with a button. Installing downloads the release .zip, checks it is really this app
+/// and that it is signed with the author's certificate, keeps the same code signature (so macOS does not drop Microphone / Accessibility permissions),
 /// swaps the bundle in place and relaunches.
 /// Same file in every Mac app of ours; only `Config` differs.
 @MainActor
@@ -13,6 +13,9 @@ final class Updater: ObservableObject {
         let repo: String          // "slavashootit/shepit"
         let bundleID: String      // must match the downloaded app
         let assetSuffix: String   // ".zip"
+        /// SHA-1 of the certificates our releases are signed with. A download signed with anything
+        /// else, ad-hoc or unsigned, is never installed. A fork puts its own certificate here.
+        let releaseCertificates: [String]
     }
 
     struct Release: Equatable {
@@ -34,6 +37,8 @@ final class Updater: ObservableObject {
     @Published private(set) var available: Release?
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var lastChecked: Date?
+    /// Why the last check did not work, in words for the user; nil after a check that did.
+    @Published private(set) var checkError: String?
 
     /// Called right before the app quits for the swap (stop workers, save state).
     var beforeRelaunch: (() -> Void)?
@@ -65,12 +70,16 @@ final class Updater: ObservableObject {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            if case .installing = phase { return }   // an install began while we were asking
+            let http = response as? HTTPURLResponse
+            guard let http, http.statusCode == 200 else {
+                return checkFailed(Self.reason(status: http?.statusCode ?? 0,
+                                               rateLimitLeft: http?.value(forHTTPHeaderField: "x-ratelimit-remaining")))
+            }
+            guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let tag = json["tag_name"] as? String,
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else {
-                phase = .failed("GitHub не відповів як слід")
-                return
+                return checkFailed("GitHub надіслав незрозумілу відповідь")
             }
             lastChecked = Date()
             let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
@@ -79,15 +88,52 @@ final class Updater: ObservableObject {
                 .compactMap { $0["browser_download_url"] as? String }
                 .first { $0.hasSuffix(config.assetSuffix) }
                 .flatMap(URL.init(string:))
-            guard Self.isNewer(version, than: Self.current), let assetURL else {
+            guard Self.isNewer(version, than: Self.current) else {
                 available = nil
+                checkError = nil
                 phase = .upToDate
                 return
             }
+            guard let assetURL else {
+                available = nil
+                return checkFailed("у релізі \(version) немає файла \(config.assetSuffix) для встановлення")
+            }
+            checkError = nil
             available = Release(version: version, page: page, asset: assetURL, notes: json["body"] as? String ?? "")
             phase = .available
         } catch {
-            phase = .failed("Немає зв'язку з GitHub")
+            if case .installing = phase { return }
+            checkFailed(Self.reason(for: error))
+        }
+    }
+
+    /// The user closed the message; the next failed check shows it again.
+    func dismissCheckError() { checkError = nil }
+
+    private func checkFailed(_ reason: String) {
+        checkError = reason
+        phase = available == nil ? .idle : .available
+    }
+
+    nonisolated static func reason(status: Int, rateLimitLeft: String?) -> String {
+        if status == 429 || (status == 403 && rateLimitLeft == "0") {
+            return "GitHub тимчасово обмежив запити з цієї мережі, спробуй за годину"
+        }
+        switch status {
+        case 404: return "на GitHub не знайдено релізів (код 404)"
+        case 500...: return "збій на боці GitHub (код \(status))"
+        default: return "GitHub відповів кодом \(status)"
+        }
+    }
+
+    nonisolated static func reason(for error: Error) -> String {
+        switch (error as? URLError)?.code {
+        case .notConnectedToInternet, .networkConnectionLost: return "немає інтернету"
+        case .timedOut: return "GitHub не відповів вчасно"
+        case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: return "не вдається з'єднатися з GitHub"
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate:
+            return "не вдалося встановити захищене з'єднання з GitHub"
+        default: return error.localizedDescription
         }
     }
 
@@ -102,7 +148,10 @@ final class Updater: ObservableObject {
                 }
                 try await MainActor.run { try self.swapAndRelaunch(newApp) }
             } catch {
-                await MainActor.run { self.phase = .failed(error.localizedDescription) }
+                let message = error is URLError
+                    ? "Не вдалося завантажити оновлення: \(Self.reason(for: error)). Спробуй ще раз."
+                    : error.localizedDescription
+                await MainActor.run { self.phase = .failed(message) }
             }
         }
     }
@@ -113,6 +162,9 @@ final class Updater: ObservableObject {
                                             progress: @escaping (String) -> Void) async throws -> URL {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        // A download we refuse or cannot use does not stay on disk.
+        var ready = false
+        defer { if !ready { try? FileManager.default.removeItem(at: work) } }
 
         let (downloaded, response) = try await URLSession.shared.download(from: release.asset)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw fail("Не вдалося завантажити оновлення") }
@@ -131,6 +183,8 @@ final class Updater: ObservableObject {
         guard let newVersion = info?["CFBundleShortVersionString"] as? String,
               isNewer(newVersion, than: current) else { throw fail("В архіві стара версія") }
         _ = try? run("/usr/bin/xattr", ["-cr", app.path])
+        // Before any re-signing: once we sign it ourselves, every download would look like ours.
+        try requireReleaseSignature(app, config: config)
 
         // Same signer as the running copy keeps macOS permissions. A release built on GitHub may be
         // signed ad-hoc; when this Mac has the certificate of the running copy, re-sign with it.
@@ -140,7 +194,20 @@ final class Updater: ObservableObject {
             try run("/usr/bin/codesign", ["--force", "--deep", "--identifier", config.bundleID, "--sign", mine, app.path])
         }
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+        ready = true
         return app
+    }
+
+    /// Throws unless the app is intact and signed with one of `config.releaseCertificates`.
+    /// An empty list refuses everything.
+    nonisolated static func requireReleaseSignature(_ app: URL, config: Config) throws {
+        let certificates = config.releaseCertificates.map { "certificate leaf = H\"\($0)\"" }.joined(separator: " or ")
+        let requirement = "identifier \"\(config.bundleID)\" and (\(certificates))"
+        do {
+            try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=\(requirement)", app.path])
+        } catch {
+            throw fail("Не встановлено: файл релізу не підписаний сертифікатом автора або змінений. Лишилась поточна версія.")
+        }
     }
 
     private func swapAndRelaunch(_ newApp: URL) throws {

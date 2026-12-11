@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ApplicationServices
 import AVFoundation
 import ServiceManagement
 import UniformTypeIdentifiers
@@ -7,8 +8,12 @@ import UniformTypeIdentifiers
 @MainActor
 final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = AppState()
-    let updater = Updater(.init(repo: "slavashootit/shepit", bundleID: "ua.slava.shepit", assetSuffix: ".zip"))
+    // The certificate is "Kadr Dev": build.sh signs with it, and so must every release zip.
+    let updater = Updater(.init(repo: "slavashootit/shepit", bundleID: "ua.slava.shepit", assetSuffix: ".zip",
+                                releaseCertificates: ["0acb1c46de74d11b11da98b935a0464cea574b0b"]))
     static var snapshotMode = false
+    /// Example phrases for off-screen screenshots only. Never written to the real history.
+    static var snapshotSamples: [RecordingItem] = []
 
     enum SessionPhase: Equatable {
         case idle
@@ -21,6 +26,14 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             StorageManager.shared.saveSettings(settings)
             hotkeyManager.settings = settings
             applyAppearance()
+        }
+    }
+
+    /// Kept in UserDefaults, not settings.json: it changes by dragging, and older builds must not drop it
+    @Published var hudPosition: HUDPosition = HUDPosition(rawValue: UserDefaults.standard.string(forKey: "hudPosition") ?? "") ?? .bottom {
+        didSet {
+            UserDefaults.standard.set(hudPosition.rawValue, forKey: "hudPosition")
+            hud.position = hudPosition
         }
     }
 
@@ -64,6 +77,11 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var uiNewReplTo: String = ""
     @Published var uiCopiedItemID: String? = nil
     @Published var uiIsDropTargeted: Bool = false
+    /// Which day the desk is showing. Empty means the newest day.
+    @Published var deskDayKey: String = ""
+    /// Which phrase of the day is shown large. Empty means the latest one.
+    @Published var deskFocusID: String = ""
+    /// Which row of the menu-bar card is open: "", "mode" or "mic".
     @Published var uiGroqKeyInput: String = ""
     @Published var uiGeminiKeyInput: String = ""
     @Published var uiShowGroqKeyEditor: Bool = false
@@ -79,10 +97,12 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     let recorder = AudioRecorder()
     let engine = TranscriptionEngine()
     let hud = FloatingHUDController()
+    let editLearner = EditLearner()
     lazy var hotkeyManager = HotkeyManager(settings: settings)
 
     private var activeRecordingURL: URL?
     private var targetAppAtStart: NSRunningApplication?
+    private var targetWindowAtStart: AXUIElement?
     private var activeSessionMode: ShepitMode?
     private var activeSessionContext: [String: Any]?
     private var previewTimer: Timer?
@@ -118,6 +138,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // Snapshot tool renders screens off-screen: no hotkeys, no recognition worker, no network watcher
         guard !AppState.snapshotMode else { return }
 
+        recoverUnfinishedRecordings()
+
         hotkeyManager.start()
         engine.startAndWarmup()
 
@@ -146,6 +168,13 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func wireCallbacks() {
+        hud.position = hudPosition
+        hud.customSpot = Self.loadHUDSpot()
+        hud.onMoved = { [weak self] spot in
+            UserDefaults.standard.set([Double(spot.x), Double(spot.y), Double(spot.align.rawValue), spot.below ? 1.0 : 0.0], forKey: "hudSpot")
+            self?.hudPosition = .custom
+        }
+
         recorder.onDevicesChanged = { [weak self] in
             Task { @MainActor in self?.refreshDevices() }
         }
@@ -169,7 +198,16 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             Task { @MainActor in self?.stopAndTranscribe() }
         }
         hud.model.onCancelTap = { [weak self] in
-            Task { @MainActor in self?.cancelRecording(silent: false) }
+            Task { @MainActor in self?.requestCancel() }
+        }
+        hotkeyManager.onTranslateRequested = { [weak self] in
+            Task { @MainActor in self?.switchSessionToEnglish() }
+        }
+        editLearner.onCorrections = { [weak self] found in
+            Task { @MainActor in self?.learnFromUserEdits(found) }
+        }
+        recorder.onMicSilence = { [weak self] silent in
+            Task { @MainActor in self?.hud.setMicSilent(silent) }
         }
 
         hotkeyManager.onStartPTTRequested = { [weak self] in
@@ -178,11 +216,11 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         hotkeyManager.onLockHandsFreeRequested = { [weak self] in
             Task { @MainActor in self?.lockHandsFree() }
         }
-        hotkeyManager.onStopRequested = { [weak self] in
-            Task { @MainActor in self?.stopAndTranscribe() }
+        hotkeyManager.onStopRequested = { [weak self] heldMs in
+            Task { @MainActor in self?.stopAndTranscribe(heldMs: heldMs) }
         }
         hotkeyManager.onCancelRequested = { [weak self] in
-            Task { @MainActor in self?.cancelRecording(silent: false) }
+            Task { @MainActor in self?.requestCancel() }
         }
         hotkeyManager.onSilentAbortRequested = { [weak self] in
             Task { @MainActor in self?.cancelRecording(silent: true) }
@@ -190,6 +228,17 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         hotkeyManager.onCycleModeRequested = { [weak self] in
             Task { @MainActor in self?.cycleActiveMode() }
         }
+    }
+
+    private static func loadHUDSpot() -> HUDSpot? {
+        guard let v = UserDefaults.standard.array(forKey: "hudSpot") as? [Double], v.count == 4 else { return nil }
+        return HUDSpot(x: v[0], y: v[1], align: HUDSpot.Align(rawValue: Int(v[2])) ?? .center, below: v[3] == 1)
+    }
+
+    /// Chosen in Settings
+    func chooseHUDPosition(_ position: HUDPosition) {
+        hudPosition = position
+        hud.previewPosition(style: settings.recordingWindowStyle)
     }
 
     // MARK: - Appearance & System Settings
@@ -300,17 +349,39 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func toggleRecordingFromMenuOrButton() {
         switch sessionPhase {
-        case .idle:
+        case .idle, .transcribing:
             startRecording(handsFree: true)
         case .recording:
             stopAndTranscribe()
-        case .transcribing:
-            break
         }
     }
 
+    /// How many phrases are still being recognised. A new recording may start while this is above zero.
+    private var inflightTranscriptions = 0
+    private var isRecordingNow: Bool {
+        if case .recording = sessionPhase { return true }
+        return false
+    }
+
+    /// The little recording window must stay while another phrase is still being spoken or recognised.
+    private func hudMustStay() -> Bool {
+        isRecordingNow || isTailingStop || inflightTranscriptions > 0
+    }
+    /// The key is up, but the microphone stays open a moment so the last word is not cut.
+    private var isTailingStop = false
+    private var stopTail: DispatchWorkItem?
+    /// When the key went down. The accidental-tap check uses this, not the file length.
+    private var holdStartedAt: Date?
+    private var heldMsForCommit: Double = 0
+
     func startRecording(handsFree: Bool) {
-        guard sessionPhase == .idle else { return }
+        if isTailingStop {
+            stopTail?.cancel()
+            stopTail = nil
+            isTailingStop = false
+            commitStopAndTranscribe()
+        }
+        if case .recording = sessionPhase { return }
 
         let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
         if authStatus == .notDetermined {
@@ -325,10 +396,14 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
 
+        // The previous text is as corrected as it is going to be
+        editLearner.finish()
+
         // Capture frontmost app before recording starts
         let front = NSWorkspace.shared.frontmostApplication
         if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
             targetAppAtStart = front
+            targetWindowAtStart = front.flatMap { TextInserter.focusedWindow(of: $0) }
         }
 
         // Pick mode: app-specific override if configured, otherwise active mode
@@ -340,6 +415,24 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             chosenMode = settings.activeMode
         }
         activeSessionMode = chosenMode
+
+        // Open the microphone before the slow look at the front window, so the first word is not lost.
+        let behind = inflightTranscriptions > 0
+        // Counted from here: opening the microphone is part of the time the user holds the key
+        holdStartedAt = Date()
+        do {
+            var micUID = settings.selectedMicUID
+            if settings.macMicWithBluetooth ?? true,
+               AudioRecorder.isBluetooth(AudioRecorder.resolveInputDevice(preferredUID: micUID)),
+               let builtIn = AudioRecorder.builtInMicUID() {
+                micUID = builtIn
+            }
+            let wavURL = try recorder.startRecording(preferredUID: micUID)
+            activeRecordingURL = wavURL
+        } catch {
+            hud.showToast(style: settings.recordingWindowStyle, icon: "exclamationmark.triangle.fill", message: error.localizedDescription, isWarning: true)
+            return
+        }
 
         if settings.contextAwareness {
             let ctx = TextInserter.captureActiveContext(targetApp: targetAppAtStart)
@@ -353,26 +446,24 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             activeSessionContext = nil
         }
 
-        MediaPlaybackController.shared.beginRecording(behavior: settings.playbackBehavior)
+        if !behind {
+            MediaPlaybackController.shared.beginRecording(behavior: settings.playbackBehavior)
+        }
 
-        do {
-            let wavURL = try recorder.startRecording(preferredUID: settings.selectedMicUID)
-            activeRecordingURL = wavURL
-            lastVoiceAt = Date()
-            sessionPhase = .recording(handsFree: handsFree)
-            hotkeyManager.isRecordingActive = true
-            hotkeyManager.isHandsFreeLocked = handsFree
+        lastVoiceAt = Date()
+        sessionPhase = .recording(handsFree: handsFree)
+        hotkeyManager.isRecordingActive = true
+        hotkeyManager.isHandsFreeLocked = handsFree
 
-            SoundFX.shared.play(.start, style: settings.soundEffectStyle, volume: settings.soundVolume)
-            hud.showRecording(style: settings.recordingWindowStyle, modeName: chosenMode.name, handsFree: handsFree, isOffline: !isOnline)
-            onMenuStateChanged?()
+        SoundFX.shared.play(.start, style: settings.soundEffectStyle, volume: settings.soundVolume)
+        hud.showRecording(style: settings.recordingWindowStyle, modeName: chosenMode.name, handsFree: handsFree, isOffline: !isOnline)
+        if behind {
+            hud.model.previousStillWorking = true
+        }
+        onMenuStateChanged?()
 
-            if chosenMode.realtimePreview && settings.recordingWindowStyle == .classic {
-                startLivePreviewTimer()
-            }
-        } catch {
-            MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
-            hud.showToast(style: settings.recordingWindowStyle, icon: "exclamationmark.triangle.fill", message: error.localizedDescription, isWarning: true)
+        if chosenMode.realtimePreview && settings.recordingWindowStyle == .classic {
+            startLivePreviewTimer()
         }
     }
 
@@ -385,43 +476,152 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         onMenuStateChanged?()
     }
 
+    private var cancelConfirmUntil = Date.distantPast
+    private static let cancelConfirmWindow: TimeInterval = 3.0
+
+    /// Esc (or the esc button): the first press only asks, the second one within 3 s throws the recording away.
+    func requestCancel() {
+        if isTailingStop {
+            stopTail?.cancel()
+            stopTail = nil
+            isTailingStop = false
+            cancelRecording(silent: false)
+            return
+        }
+        guard case .recording = sessionPhase else { return }
+        if Date() < cancelConfirmUntil {
+            hotkeyManager.markCancelled()
+            cancelRecording(silent: false)
+            return
+        }
+        // With the pill switched off the question would be invisible — show it anyway
+        let until = Date().addingTimeInterval(Self.cancelConfirmWindow)
+        cancelConfirmUntil = until
+        hud.setCancelArmed(true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.cancelConfirmWindow) { [weak self] in
+            guard let self, self.cancelConfirmUntil == until else { return }
+            self.hud.setCancelArmed(false)
+        }
+    }
+
+    /// ⌃ together with the dictation key: translate just this one, the chosen mode stays as it was
+    func switchSessionToEnglish() {
+        guard case .recording = sessionPhase,
+              let mode = settings.modes.first(where: { $0.llmMode == "translate_en" }),
+              activeSessionMode?.id != mode.id else { return }
+        activeSessionMode = mode
+        stopLivePreviewTimer()
+        hud.showEnglishBadge(modeName: mode.name)
+    }
+
+    /// A crash or a power cut leaves the temporary recording behind: move it into History instead of losing it.
+    func recoverUnfinishedRecordings() {
+        let tmp = FileManager.default.temporaryDirectory
+        let files = (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? []
+        for url in files where url.lastPathComponent.hasPrefix("shepit_live_") && url.pathExtension == "wav" {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let durationMs = Double(max(0, (values?.fileSize ?? 0) - 44)) / 32.0 // 16 kHz mono PCM16
+            guard durationMs >= 1500 else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            let id = UUID().uuidString
+            let saved = storage.archiveWAVToM4A(wavURL: url, id: id, retention: .oneWeek)
+            guard !saved.isEmpty else { continue }
+            storage.saveRecording(RecordingItem(
+                id: id,
+                timestamp: values?.contentModificationDate ?? Date(),
+                durationMs: durationMs,
+                wordCount: 0,
+                charCount: 0,
+                processingMs: 0,
+                appName: "",
+                appBundleID: "",
+                modeName: settings.activeMode.name,
+                engineUsed: RecordingItem.failedEngineLabel,
+                text: "[Диктування перервалося — аудіо збережено, натисніть «Повторити»]",
+                rawText: "",
+                audioFile: saved,
+                noVoice: false,
+                fromFile: false,
+                groqAssisted: false
+            ))
+            reloadHistory()
+        }
+    }
+
     func cancelRecording(silent: Bool) {
         guard case .recording = sessionPhase else { return }
+        cancelConfirmUntil = .distantPast
         stopLivePreviewTimer()
         recorder.cancelRecording()
         activeRecordingURL = nil
-        sessionPhase = .idle
         hotkeyManager.isRecordingActive = false
         hotkeyManager.isHandsFreeLocked = false
-        MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
-        if silent {
-            hud.hide()
+        if inflightTranscriptions > 0 {
+            sessionPhase = .transcribing
+            hud.showTranscribing(style: settings.recordingWindowStyle, label: "Розпізнавання…")
         } else {
-            hud.showCancelled(style: settings.recordingWindowStyle)
-            SoundFX.shared.play(.cancel, style: settings.soundEffectStyle, volume: settings.soundVolume)
+            sessionPhase = .idle
+            MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
+            if silent {
+                hud.hide()
+            } else {
+                hud.showCancelled(style: settings.recordingWindowStyle)
+                SoundFX.shared.play(.cancel, style: settings.soundEffectStyle, volume: settings.soundVolume)
+            }
         }
         onMenuStateChanged?()
     }
 
-    func stopAndTranscribe() {
-        guard case .recording = sessionPhase else { return }
+    func stopAndTranscribe(heldMs: Double? = nil) {
+        guard case .recording = sessionPhase, !isTailingStop else { return }
         stopLivePreviewTimer()
+        cancelConfirmUntil = .distantPast
+        // The key is already up. Keep the microphone a moment so the last syllable is kept,
+        // but let a new press start the next phrase immediately.
+        hotkeyManager.isRecordingActive = false
+        hotkeyManager.isHandsFreeLocked = false
+        heldMsForCommit = heldMs ?? Date().timeIntervalSince(holdStartedAt ?? Date()) * 1000
+        isTailingStop = true
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isTailingStop else { return }
+            self.isTailingStop = false
+            self.stopTail = nil
+            self.commitStopAndTranscribe()
+        }
+        stopTail = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+    }
 
+    private func commitStopAndTranscribe() {
+        guard case .recording = sessionPhase else { return }
         let (wavURL, durationMs) = recorder.stopRecording()
         hotkeyManager.isRecordingActive = false
         hotkeyManager.isHandsFreeLocked = false
 
-        // Ignore ultra-short accidental key brushes (< 220 ms) silently
-        guard let wavURL, durationMs >= 220 else {
+        // Accidental taps are judged by how long the key was held, not by the file
+        // (the file also contains the short tail after the key goes up).
+        guard let wavURL, SpeechRules.shouldKeepPhrase(heldMs: heldMsForCommit) else {
             if let wavURL { try? FileManager.default.removeItem(at: wavURL) }
-            sessionPhase = .idle
-            MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
-            hud.hide()
+            if inflightTranscriptions > 0 {
+                sessionPhase = .transcribing
+                hud.showTranscribing(style: settings.recordingWindowStyle, label: "Розпізнавання…")
+            } else {
+                sessionPhase = .idle
+                MediaPlaybackController.shared.endRecording(behavior: settings.playbackBehavior)
+                if wavURL == nil && SpeechRules.shouldKeepPhrase(heldMs: heldMsForCommit) {
+                    hud.showToast(style: settings.recordingWindowStyle, icon: "mic.slash.fill", message: "Мікрофон не встиг увімкнутися — спробуйте ще раз", isWarning: true, duration: 2.6)
+                } else {
+                    hud.hide()
+                }
+            }
             onMenuStateChanged?()
             return
         }
 
         SoundFX.shared.play(.stop, style: settings.soundEffectStyle, volume: settings.soundVolume)
+        inflightTranscriptions += 1
         sessionPhase = .transcribing
         let mode = activeSessionMode ?? settings.activeMode
         let label = mode.llmMode.isEmpty ? "Розпізнавання…" : "Розпізнавання й обробка…"
@@ -429,14 +629,24 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         onMenuStateChanged?()
 
         let capturedApp = targetAppAtStart
+        let capturedWindow = targetWindowAtStart
         let appName = capturedApp?.localizedName ?? ""
         let appBundle = capturedApp?.bundleIdentifier ?? ""
         let capturedContext = activeSessionContext
 
-        engine.transcribe(audioURL: wavURL, mode: mode, settings: settings, context: capturedContext, isFile: false) { [weak self] result in
+        engine.transcribe(audioURL: wavURL, mode: mode, settings: settings, context: capturedContext, isFile: false, heldMs: heldMsForCommit) { [weak self] result in
             guard let self else { return }
-            self.sessionPhase = .idle
-            MediaPlaybackController.shared.endRecording(behavior: self.settings.playbackBehavior)
+            self.inflightTranscriptions = max(0, self.inflightTranscriptions - 1)
+            let recordingNow = self.isRecordingNow
+            if recordingNow {
+                self.hud.model.previousStillWorking = self.inflightTranscriptions > 0
+            } else if self.inflightTranscriptions > 0 {
+                self.sessionPhase = .transcribing
+                self.hud.showTranscribing(style: self.settings.recordingWindowStyle, label: "Розпізнавання…")
+            } else {
+                self.sessionPhase = .idle
+                MediaPlaybackController.shared.endRecording(behavior: self.settings.playbackBehavior)
+            }
             self.onMenuStateChanged?()
 
             switch result {
@@ -465,7 +675,9 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                         self.storage.saveRecording(emptyItem)
                         self.reloadHistory()
                     }
-                    self.hud.showToast(style: self.settings.recordingWindowStyle, icon: "waveform.slash", message: "Голосу не виявлено", duration: 1.2, tone: .neutral)
+                    if !self.hudMustStay() {
+                        self.hud.showToast(style: self.settings.recordingWindowStyle, icon: "waveform.slash", message: "Голосу не виявлено", duration: 1.2, tone: .neutral)
+                    }
                     return
                 }
 
@@ -478,21 +690,46 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     finalText,
                     autoPaste: mode.autoPaste,
                     restorePreviousClipboard: self.settings.restorePreviousClipboard && !self.settings.keepClipboardCopy,
-                    targetApp: capturedApp
-                ) { [weak self] pastedViaAX in
+                    targetApp: capturedApp,
+                    targetWindow: capturedWindow
+                ) { [weak self] result in
                     guard let self else { return }
+                    let pastedViaAX = result == .pasted
+                    let windowGone = result == .notPasted(windowGone: true)
                     SoundFX.shared.play(.pasteDone, style: self.settings.soundEffectStyle, volume: self.settings.soundVolume)
-                    if mode.autoPaste && !pastedViaAX {
+                    // Edits of a translation or a rewritten letter say nothing about recognition
+                    if mode.autoPaste, pastedViaAX, mode.llmMode.isEmpty || mode.llmMode == "clean",
+                       self.settings.learnFromEdits ?? true,
+                       let pid = capturedApp?.processIdentifier, capturedApp?.bundleIdentifier != Bundle.main.bundleIdentifier {
+                        self.editLearner.watch(pasted: finalText, pid: pid, appName: appName)
+                    }
+                    let missed = mode.autoPaste && !pastedViaAX
+                    // Without Accessibility nothing can be pasted; otherwise the window just did not come forward
+                    let allowed = TextInserter.isAccessibilityGranted
+                    if self.hudMustStay() {
+                        if missed {
+                            self.statusBannerMessage = windowGone
+                                ? "Фразу збережено в Історії і в буфері. Вікно, куди вона мала вставитись, уже закрите."
+                                : (allowed
+                                    ? "Не вдалося повернутися у вікно, тому фраза в буфері (⌘V) і в Історії."
+                                    : "Фраза в буфері (⌘V). Щоб вставляти самій, увімкніть Доступність.")
+                        }
+                        return
+                    }
+                    if missed {
                         self.hud.showToast(
                             style: self.settings.recordingWindowStyle,
                             icon: "doc.on.clipboard.fill",
-                            message: "У буфері (⌘V) · Увімкніть Доступність для авто-вставки",
+                            message: windowGone
+                                ? "У буфері й в Історії. Вікно, куди фраза мала вставитись, уже закрите."
+                                : (allowed ? "Не вдалося повернутися у вікно · текст у буфері (⌘V)" : "У буфері (⌘V) · Увімкніть Доступність для авто-вставки"),
                             duration: 2.8,
                             tone: .neutral,
-                            onTap: { [weak self] in self?.onOpenMainWindowRequested?(.configuration) }
+                            onTap: { [weak self] in
+                                self?.onOpenMainWindowRequested?(windowGone || allowed ? .history : .configuration)
+                            }
                         )
                     } else if let note = Self.offlineNote(for: resp) {
-                        // Calm, non-alarming: the text is in place, it just skipped an online step
                         self.hud.showToast(
                             style: self.settings.recordingWindowStyle,
                             icon: "wifi.slash",
@@ -561,7 +798,10 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 )
                 self.storage.saveRecording(fallbackItem)
                 self.reloadHistory()
-                // Tapping the error opens History, where the saved audio can be retried
+                if self.hudMustStay() {
+                    self.statusBannerMessage = "Попередню фразу не вдалося розпізнати. Аудіо лежить в Історії."
+                    return
+                }
                 self.hud.showToast(
                     style: self.settings.recordingWindowStyle,
                     icon: "exclamationmark.triangle.fill",
@@ -633,13 +873,48 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         refreshVocabSuggestions()
     }
 
+    private static let editedKey = "userCorrections"
+    /// A fix made by hand is a much stronger signal than a disagreement between two recognisers
+    private static let suggestAfterEdits = 2
+
+    private func learnFromUserEdits(_ corrections: [(from: String, to: String)]) {
+        var counts = (UserDefaults.standard.dictionary(forKey: Self.editedKey) as? [String: Int]) ?? [:]
+        var keys = Set<String>()
+        for c in corrections {
+            let key = "\(c.from.lowercased())\t\(c.to)"
+            counts[key, default: 0] += 1
+            keys.insert(key)
+        }
+        UserDefaults.standard.set(counts, forKey: Self.editedKey)
+        let known = Set(vocabSuggestions.map(\.id))
+        refreshVocabSuggestions()
+        if let fresh = vocabSuggestions.first(where: { keys.contains($0.id) && !known.contains($0.id) }), sessionPhase == .idle {
+            hud.showToast(
+                style: settings.recordingWindowStyle,
+                icon: "character.book.closed.fill",
+                message: "У словник? «\(fresh.from)» → «\(fresh.to)»",
+                duration: 3.5,
+                tone: .success,
+                onTap: { [weak self] in
+                    self?.hud.hide()
+                    self?.onOpenMainWindowRequested?(.vocabulary)
+                }
+            )
+        }
+    }
+
     func refreshVocabSuggestions() {
-        let counts = (UserDefaults.standard.dictionary(forKey: Self.learnedKey) as? [String: Int]) ?? [:]
+        let heard = (UserDefaults.standard.dictionary(forKey: Self.learnedKey) as? [String: Int]) ?? [:]
+        let edited = (UserDefaults.standard.dictionary(forKey: Self.editedKey) as? [String: Int]) ?? [:]
+        var counts = heard.filter { $0.value >= Self.suggestAfter }
+        for (key, value) in edited where value >= Self.suggestAfterEdits {
+            counts[key] = max(counts[key] ?? 0, value)
+        }
         let dismissed = Set(UserDefaults.standard.stringArray(forKey: Self.dismissedKey) ?? [])
         let existing = Set(settings.replacements.map { $0.from.lowercased() })
         vocabSuggestions = counts.compactMap { key, count -> VocabSuggestion? in
             let parts = key.components(separatedBy: "\t")
-            guard parts.count == 2, count >= Self.suggestAfter,
+            guard parts.count == 2,
                   !dismissed.contains(key), !existing.contains(parts[0]) else { return nil }
             return VocabSuggestion(from: parts[0], to: parts[1], count: count)
         }
@@ -648,6 +923,11 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func acceptVocabSuggestion(_ suggestion: VocabSuggestion) {
         settings.replacements.append(ReplacementRule(from: suggestion.from, to: suggestion.to))
+        // Brand names also go to the dictionary, which the AI cleanup reads
+        if suggestion.to.contains(where: { $0.isUppercase || $0.isASCII && $0.isLetter }),
+           !settings.vocabulary.contains(where: { $0.caseInsensitiveCompare(suggestion.to) == .orderedSame }) {
+            settings.vocabulary.append(suggestion.to)
+        }
         refreshVocabSuggestions()
     }
 
@@ -775,7 +1055,39 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    func retranscribeHistoryItem(_ item: RecordingItem, engineChoice: EngineChoice, silent: Bool = false) {
+    /// Run a saved recording through another mode: clean-up when the mode asks for it, otherwise recognize again.
+    func reprocessHistoryItem(_ item: RecordingItem, as mode: ShepitMode) {
+        if mode.llmMode.isEmpty || item.noVoice || item.isFailedRecognition || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let engine: EngineChoice = mode.engine == .groq ? .groq : .parakeet
+            retranscribeHistoryItem(item, engineChoice: engine, silent: false, modeOverride: mode)
+            return
+        }
+        statusBannerMessage = "Обробляємо «\(mode.name)»…"
+        engine.postprocess(text: item.text, mode: mode, settings: settings) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let out):
+                guard out.applied, !out.text.isEmpty else {
+                    self.statusBannerMessage = "Зараз не вдалося обробити. Спробуйте ще раз, коли буде мережа."
+                    return
+                }
+                var updated = item
+                updated.text = out.text
+                updated.wordCount = out.text.split(whereSeparator: \.isWhitespace).count
+                updated.charCount = out.text.count
+                updated.modeName = mode.name
+                updated.llmPending = false
+                self.storage.saveRecording(updated)
+                self.reloadHistory()
+                TextInserter.copyToClipboard(out.text)
+                self.statusBannerMessage = "Текст у режимі «\(mode.name)» скопійовано."
+            case .failure(let err):
+                self.statusBannerMessage = "Помилка: \(err.localizedDescription)"
+            }
+        }
+    }
+
+    func retranscribeHistoryItem(_ item: RecordingItem, engineChoice: EngineChoice, silent: Bool = false, modeOverride: ShepitMode? = nil) {
         guard !item.audioFile.isEmpty else { return }
         let url = storage.resolveAudioURL(item.audioFile)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -783,11 +1095,15 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
         if !silent {
-            statusBannerMessage = engineChoice == .parakeet
-                ? "Розпізнаємо ще раз локально…"
-                : "Перевіряємо онлайн через \(engineChoice.shortBadge)…"
+            if let modeOverride {
+                statusBannerMessage = "Обробляємо «\(modeOverride.name)»…"
+            } else {
+                statusBannerMessage = engineChoice == .parakeet
+                    ? "Розпізнаємо ще раз локально…"
+                    : "Перевіряємо онлайн через \(engineChoice.shortBadge)…"
+            }
         }
-        let mode = modeForItem(item)
+        let mode = modeOverride ?? modeForItem(item)
         engine.transcribe(
             audioURL: url,
             mode: mode,
@@ -809,6 +1125,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 updated.wordCount = resp.text.split(whereSeparator: \.isWhitespace).count
                 updated.charCount = resp.text.count
                 updated.engineUsed = resp.engineUsed
+                updated.modeName = mode.name
                 updated.noVoice = false
                 updated.groqAssisted = resp.groqAssisted
                 updated.netPending = resp.onlineCheckSkipped
@@ -860,9 +1177,23 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     // MARK: - History & Audio Playback
 
+    private static let historyLimit = 3000
+
     func reloadHistory() {
         let pendingID = uiPendingDeleteItem?.id
-        historyItems = storage.fetchHistory(search: historySearch).filter { $0.id != pendingID }
+        if AppState.snapshotMode, !AppState.snapshotSamples.isEmpty {
+            let query = historySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+            historyItems = AppState.snapshotSamples.filter { item in
+                guard item.id != pendingID else { return false }
+                guard !query.isEmpty else { return true }
+                return item.text.localizedCaseInsensitiveContains(query)
+                    || item.appName.localizedCaseInsensitiveContains(query)
+                    || item.modeName.localizedCaseInsensitiveContains(query)
+            }
+            return
+        }
+        // Heavy days run to 150 phrases: 250 records were only about three days of them
+        historyItems = storage.fetchHistory(search: historySearch, limit: Self.historyLimit).filter { $0.id != pendingID }
     }
 
     func reloadStats() {
@@ -1022,69 +1353,122 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 }
             }
 
-            let modelDir = home.appendingPathComponent(".local/share/models/parakeet-tdt-0.6b-v3", isDirectory: true)
-            try? FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-
+            let modelsRoot = home.appendingPathComponent(".local/share/models", isDirectory: true)
+            let modelDir = modelsRoot.appendingPathComponent("parakeet-ultra-mlx-fp16", isDirectory: true)
+            let stageDir = modelsRoot.appendingPathComponent(".parakeet-ultra-staging", isDirectory: true)
             let configDest = modelDir.appendingPathComponent("config.json")
             let weightsDest = modelDir.appendingPathComponent("model.safetensors")
 
-            Task { @MainActor in
-                self?.modelInstallProgress = 0.16
-                self?.modelInstallStage = "Крок 2/3 · Завантаження конфігурації моделі…"
-            }
-
-            if !FileManager.default.fileExists(atPath: configDest.path) {
-                if let cfgURL = URL(string: "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3/resolve/main/config.json"),
-                   let cfgData = try? Data(contentsOf: cfgURL) {
-                    try? cfgData.write(to: configDest, options: .atomic)
-                }
-            }
-
             let existingSize = (try? FileManager.default.attributesOfItem(atPath: weightsDest.path)[.size] as? Int64) ?? 0
-            if existingSize > 2_000_000_000 {
+            let existingConfig = (try? Data(contentsOf: configDest)) ?? Data()
+            if ModelPackage.weightsAreComplete(byteCount: existingSize), ModelPackage.configIsUsable(existingConfig) {
                 Task { @MainActor in
                     self?.finishModelInstallation()
                 }
                 return
             }
 
-            guard let weightsURL = URL(string: "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3/resolve/main/model.safetensors") else {
+            try? FileManager.default.removeItem(at: stageDir)
+            try? FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            let stageConfig = stageDir.appendingPathComponent("config.json")
+            let stageVocab = stageDir.appendingPathComponent("vocab.txt")
+            let stageWeights = stageDir.appendingPathComponent("model.safetensors")
+
+            let failInstall = { (message: String) in
+                try? FileManager.default.removeItem(at: stageDir)
+                Task { @MainActor in
+                    self?.downloadProgressObs?.invalidate()
+                    self?.downloadProgressObs = nil
+                    self?.isInstallingModel = false
+                    self?.modelInstallStage = ""
+                    self?.statusBannerMessage = message
+                }
+            }
+
+            Task { @MainActor in
+                self?.modelInstallProgress = 0.16
+                self?.modelInstallStage = "Крок 2/3 · Завантаження конфігурації моделі…"
+            }
+
+            guard let cfgURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/config.json"),
+                  let vocabURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/vocab.txt"),
+                  let weightsURL = URL(string: "https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16/resolve/main/model.safetensors") else {
+                failInstall("Помилка адреси моделі.")
+                return
+            }
+
+            do {
+                let cfgStatus = try Self.downloadFile(from: cfgURL, to: stageConfig)
+                let cfgData = (try? Data(contentsOf: stageConfig)) ?? Data()
+                guard cfgStatus == 200, ModelPackage.configIsUsable(cfgData) else {
+                    failInstall("Конфігурацію моделі не вдалося завантажити (код \(cfgStatus)). Робоча модель лишилась на місці.")
+                    return
+                }
+                let vocabStatus = try Self.downloadFile(from: vocabURL, to: stageVocab)
+                let vocabSize = (try? FileManager.default.attributesOfItem(atPath: stageVocab.path)[.size] as? Int64) ?? 0
+                guard vocabStatus == 200, vocabSize > 100 else {
+                    failInstall("Словник моделі не вдалося завантажити (код \(vocabStatus)). Робоча модель лишилась на місці.")
+                    return
+                }
+            } catch {
+                failInstall("Помилка завантаження моделі: \(error.localizedDescription). Робоча модель лишилась на місці.")
                 return
             }
 
             Task { @MainActor in
                 guard let self else { return }
                 self.modelInstallProgress = 0.18
-                self.modelInstallStage = "Крок 2/3 · Завантаження ваг Parakeet v3 (0%)…"
+                self.modelInstallStage = "Крок 2/3 · Завантаження Parakeet Ultra (0%)…"
 
-                let task = URLSession.shared.downloadTask(with: weightsURL) { [weak self] tempURL, _, err in
+                let task = URLSession.shared.downloadTask(with: weightsURL) { [weak self] tempURL, response, err in
                     guard let self else { return }
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if let err {
+                        try? FileManager.default.removeItem(at: stageDir)
                         Task { @MainActor in
                             self.downloadProgressObs?.invalidate()
                             self.downloadProgressObs = nil
                             self.isInstallingModel = false
                             self.modelInstallStage = ""
-                            self.statusBannerMessage = "Помилка завантаження моделі: \(err.localizedDescription)"
+                            self.statusBannerMessage = "Помилка завантаження моделі: \(err.localizedDescription). Робоча модель лишилась на місці."
                         }
                         return
                     }
-                    guard let tempURL else { return }
-                    do {
-                        if FileManager.default.fileExists(atPath: weightsDest.path) {
-                            try? FileManager.default.removeItem(at: weightsDest)
+                    guard let tempURL, status == 200 else {
+                        try? FileManager.default.removeItem(at: stageDir)
+                        Task { @MainActor in
+                            self.downloadProgressObs?.invalidate()
+                            self.downloadProgressObs = nil
+                            self.isInstallingModel = false
+                            self.modelInstallStage = ""
+                            self.statusBannerMessage = "Модель не завантажилась (код \(status)). Робоча модель лишилась на місці."
                         }
-                        try FileManager.default.moveItem(at: tempURL, to: weightsDest)
+                        return
+                    }
+                    do {
+                        try? FileManager.default.removeItem(at: stageWeights)
+                        try FileManager.default.copyItem(at: tempURL, to: stageWeights)
+                        let size = (try? FileManager.default.attributesOfItem(atPath: stageWeights.path)[.size] as? Int64) ?? 0
+                        guard ModelPackage.weightsAreComplete(byteCount: size) else {
+                            try? FileManager.default.removeItem(at: stageDir)
+                            throw NSError(domain: "ShepitModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "файл закороткий"])
+                        }
+                        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+                        try Self.replaceFile(stageConfig, at: configDest)
+                        try Self.replaceFile(stageVocab, at: modelDir.appendingPathComponent("vocab.txt"))
+                        try Self.replaceFile(stageWeights, at: weightsDest)
+                        try? FileManager.default.removeItem(at: stageDir)
                         Task { @MainActor in
                             self.finishModelInstallation()
                         }
                     } catch {
+                        try? FileManager.default.removeItem(at: stageDir)
                         Task { @MainActor in
                             self.downloadProgressObs?.invalidate()
                             self.downloadProgressObs = nil
                             self.isInstallingModel = false
                             self.modelInstallStage = ""
-                            self.statusBannerMessage = "Помилка збереження моделі: \(error.localizedDescription)"
+                            self.statusBannerMessage = "Помилка збереження моделі: \(error.localizedDescription). Робоча модель лишилась на місці."
                         }
                     }
                 }
@@ -1095,7 +1479,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     Task { @MainActor in
                         guard let self else { return }
                         self.modelInstallProgress = 0.18 + frac * 0.76
-                        self.modelInstallStage = String(format: "Крок 2/3 · Завантаження моделі: %.0f%% (%.2f / 2.34 ГБ)…", frac * 100.0, gb)
+                        self.modelInstallStage = String(format: "Крок 2/3 · Завантаження моделі: %.0f%% (%.2f / 1.3 ГБ)…", frac * 100.0, gb)
                     }
                 }
 
@@ -1105,19 +1489,54 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Downloads into `dest` and returns the HTTP status. A failed status does not touch the live model folder.
+    nonisolated private static func downloadFile(from url: URL, to dest: URL) throws -> Int {
+        let sem = DispatchSemaphore(value: 0)
+        var status = 0
+        var failure: Error?
+        let task = URLSession.shared.downloadTask(with: url) { temp, response, err in
+            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let err {
+                failure = err
+            } else if let temp {
+                do {
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.copyItem(at: temp, to: dest)
+                } catch {
+                    failure = error
+                }
+            } else {
+                failure = NSError(domain: "ShepitModel", code: -2, userInfo: [NSLocalizedDescriptionKey: "порожня відповідь"])
+            }
+            sem.signal()
+        }
+        task.resume()
+        sem.wait()
+        if let failure { throw failure }
+        return status
+    }
+
+    nonisolated private static func replaceFile(_ source: URL, at dest: URL) throws {
+        if FileManager.default.fileExists(atPath: dest.path) {
+            _ = try FileManager.default.replaceItemAt(dest, withItemAt: source)
+        } else {
+            try FileManager.default.moveItem(at: source, to: dest)
+        }
+    }
+
     private func finishModelInstallation() {
         downloadProgressObs?.invalidate()
         downloadProgressObs = nil
         activeDownloadTask = nil
         modelInstallProgress = 0.96
-        modelInstallStage = "Крок 3/3 · Запуск Parakeet v3 на Apple GPU…"
+        modelInstallStage = "Крок 3/3 · Запуск Parakeet Ultra на Apple GPU…"
         engine.restartWorker()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
             guard let self else { return }
             self.isInstallingModel = false
             self.modelInstallProgress = 1.0
             self.modelInstallStage = ""
-            self.statusBannerMessage = "Модель Parakeet v3 встановлено й завантажено в пам'ять!"
+            self.statusBannerMessage = "Модель Parakeet Ultra встановлено й завантажено в пам'ять."
         }
     }
 

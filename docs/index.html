@@ -3,23 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Шепіт: нативний голосовий диктант для macOS на Apple Silicon</title>
-  <meta name="description" content="Затискаєш правий Option, говориш живою мовою: за чверть секунди чистий текст уже вставлено в будь-яке вікно. Працює й без інтернету: Parakeet v3 на Apple GPU, хмарна перевірка брендів і ШІ-режими за бажанням." />
+  <title>Шепіт: голосовий диктант для Mac на Apple Silicon</title>
+  <meta name="description" content="Тримаєш правий Option, говориш, і текст уже в полі, куди стояв курсор. Розпізнає на самому Маці моделлю Parakeet Ultra, без підписки. Онлайн-перевірка й ШІ-режими вмикаються за бажанням." />
+  <meta name="theme-color" content="#12100e" />
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://slavashootit.github.io/shepit/" />
-  <meta property="og:title" content="Шепіт: голосовий диктант для macOS (Apple Silicon)" />
-  <meta property="og:description" content="Затискаєш правий Option, говориш: за чверть секунди чистий текст у чаті чи редакторі. Розпізнає офлайн на Apple GPU, без підписок." />
-  <meta property="og:image" content="https://slavashootit.github.io/shepit/assets/og-card.png?v=1.2" />
+  <meta property="og:title" content="Шепіт: голосовий диктант для Mac" />
+  <meta property="og:description" content="Тримаєш правий Option, говориш, і текст уже в полі. Розпізнає на самому Маці, без підписки." />
+  <meta property="og:image" content="https://slavashootit.github.io/shepit/assets/og-card.png?v=2" />
   <meta name="twitter:card" content="summary_large_image" />
 
   <link rel="alternate" hreflang="uk" href="https://slavashootit.github.io/shepit/" />
   <link rel="alternate" hreflang="en" href="https://slavashootit.github.io/shepit/en/" />
-  <link rel="icon" type="image/png" href="assets/favicon.png?v=1.2" />
+  <link rel="icon" type="image/png" href="assets/favicon.png?v=2" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Onest:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=1.2" />
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти до основного вмісту</a>
@@ -28,18 +30,17 @@
     <div class="wrap">
       <nav class="nav-bar" aria-label="Основна навігація">
         <a class="brand" href="#">
-          <img src="assets/icon.png?v=1.2" alt="" width="28" height="28" />
+          <img src="assets/icon.png?v=2" alt="" width="28" height="28" />
           <span>Шепіт</span>
-          <span class="brand-meta">v1.2 для macOS</span>
+          <span class="brand-meta">для macOS</span>
         </a>
 
         <div class="nav-links">
           <a href="#new">Що нового</a>
-          <a href="#reliability">Надійність</a>
-          <a href="#engine">Движок</a>
-          <a href="#interface">Інтерфейс</a>
+          <a href="#pill">Пігулка</a>
+          <a href="#engine">Розпізнавання</a>
+          <a href="#interface">Вікно</a>
           <a href="#install">Встановлення</a>
-          <a href="#plans">Плани</a>
         </div>
 
         <div class="nav-actions">
@@ -56,12 +57,12 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="release-pill">Версія 1.2 · macOS 14+ на M1, M2, M3, M4</p>
+          <p class="release-pill">macOS 14+ · Mac на Apple Silicon (M1 і новіші)</p>
 
-          <h1>Говори замість набирати. Миттєво й офлайн.</h1>
+          <h1>Говори, а текст сам стане в поле</h1>
 
           <p class="hero-lead">
-            Нативний голосовий диктант для Mac: затискаєш правий Option, кажеш думку, і за чверть секунди охайний текст уже вставлено в активний чат, нотатки чи редактор.
+            Тримаєш правий Option і говориш. Відпустив, і текст уже стоїть там, де був курсор: у чаті, листі чи редакторі коду. Розпізнає сам Мак, без підписки і без хмари.
           </p>
 
           <div class="hero-cta-row">
@@ -72,7 +73,7 @@
               <span>Завантажити .dmg</span>
             </a>
             <a class="btn-quiet" href="https://github.com/slavashootit/shepit" target="_blank" rel="noopener">
-              <span>Вихідний код на GitHub</span>
+              <span>Код на GitHub</span>
             </a>
           </div>
 
@@ -82,9 +83,9 @@
           </div>
         </div>
 
-        <div class="stage-card" aria-label="Інтерактивна демонстрація Шепіт">
+        <div class="stage-card" aria-label="Інтерактивна демонстрація Шепоту">
           <div class="stage-top">
-            <span class="stage-app-badge">Приклад диктування</span>
+            <span class="stage-app-badge">Спробуй тут</span>
             <div class="mode-pills" role="tablist" aria-label="Режими диктування">
               <button type="button" class="mode-pill" role="tab" aria-selected="true" data-demo-mode="raw">Голос у текст</button>
               <button type="button" class="mode-pill" role="tab" aria-selected="false" data-demo-mode="clean">Чиста думка</button>
@@ -95,7 +96,7 @@
           <div class="editor-surface">
             <div class="editor-meta">
               <span id="demo-app-name">Telegram, повідомлення</span>
-              <span class="num" id="demo-latency">Вставка: 240 мс (Parakeet v3)</span>
+              <span class="num" id="demo-latency">Вставка: 240 мс (Parakeet Ultra)</span>
             </div>
 
             <div class="editor-output" aria-live="polite">
@@ -111,12 +112,14 @@
           <div class="hud-bar" id="hud-bar" data-recording="false" data-state="idle">
             <div class="hud-note" id="hud-note" aria-live="polite"></div>
             <div class="hud-left">
-              <span class="rec-indicator" aria-hidden="true"></span>
+              <span class="hud-mic" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="5.25" y="1.5" width="5.5" height="8.5" rx="2.75" fill="currentColor"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </span>
               <div class="waveform" id="waveform" aria-hidden="true">
                 <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
                 <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span><span></span><span></span>
               </div>
+              <span class="hud-mode" id="hud-mode">Голос у текст</span>
               <span class="hud-timer num" id="hud-timer">0:00.0</span>
             </div>
 
@@ -126,10 +129,25 @@
           </div>
 
           <div class="stage-foot">
-            <p class="stage-hint">Це імітація, мікрофон не вмикається. Затисни кнопку вище або клавішу <strong>Option (Alt)</strong>.</p>
+            <p class="stage-hint">Це імітація, мікрофон не вмикається. Затисни кнопку або клавішу <strong>Option</strong>.</p>
             <button type="button" class="net-toggle" id="net-toggle" aria-pressed="false">
               <span class="net-dot" aria-hidden="true"></span><span>Без інтернету</span>
             </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="showcase" aria-label="Вікно програми">
+      <div class="wrap">
+        <figure class="shot-frame">
+          <img id="shot-home" src="assets/app-home-dark.webp?v=2" width="1600" height="667" alt="Головне вікно Шепоту: зліва дні, вгорі кнопка «Записати», режим і мікрофон, посередині остання фраза великим шрифтом і кнопки «Копіювати», «Інший режим», «Видалити», нижче попередні фрази дня." data-dark="assets/app-home-dark.webp?v=2" data-light="assets/app-home-light.webp?v=2" />
+        </figure>
+        <div class="shot-bar">
+          <p class="shot-caption">Головне вікно відкривається на фразах сьогоднішнього дня. Останню видно великим шрифтом, її можна скопіювати або переробити в іншому режимі.</p>
+          <div class="seg" role="group" aria-label="Тема на знімку">
+            <button type="button" data-shot-theme="dark" aria-pressed="true">Темна</button>
+            <button type="button" data-shot-theme="light" aria-pressed="false">Світла</button>
           </div>
         </div>
       </div>
@@ -139,20 +157,20 @@
       <div class="wrap">
         <div class="ledger-grid">
           <div class="ledger-item">
-            <span class="ledger-value">0,25 с</span>
-            <span class="ledger-label">Середній час розпізнавання репліки локально на Apple GPU</span>
+            <span class="ledger-value">~0,25 с</span>
+            <span class="ledger-label">на розпізнавання фрази на самому Маці</span>
           </div>
           <div class="ledger-item">
-            <span class="ledger-value">25 мов</span>
-            <span class="ledger-label">Українська, англійська та англомовні бренди в одній фразі</span>
+            <span class="ledger-value">1,3 ГБ</span>
+            <span class="ledger-label">модель Parakeet Ultra, завантажується один раз кнопкою в програмі</span>
           </div>
           <div class="ledger-item">
-            <span class="ledger-value">2,3 МБ</span>
-            <span class="ledger-label">Образ .dmg без моделі: Swift та AppKit, без оболонки Electron</span>
+            <span class="ledger-value">Без хмари</span>
+            <span class="ledger-label">голос не залишає Мак, поки ти сам не додав ключ Groq чи Gemini</span>
           </div>
           <div class="ledger-item">
             <span class="ledger-value">0 ₴</span>
-            <span class="ledger-label">Локальне розпізнавання без підписок і лімітів: модель живе на твоєму Маці</span>
+            <span class="ledger-label">без підписки й лімітів, код відкритий під MIT</span>
           </div>
         </div>
       </div>
@@ -161,77 +179,100 @@
     <section class="section" id="new">
       <div class="wrap">
         <div class="section-head">
-          <p class="release-pill">Нове у версіях 1.1 і 1.2</p>
-          <h2>Інтернет пропав, а текст усе одно на місці</h2>
+          <p class="release-pill">Нове в цьому оновленні</p>
+          <h2>Точніше чує, рідше губить слова</h2>
           <p class="section-sub">
-            Раніше на слабкому Wi&#8209;Fi «Шепіт» міг понад 20&nbsp;секунд чекати відповіді хмари і зрештою показати помилку замість тексту. Тепер Parakeet вставляє те, що розпізнав, а мережа отримує кілька секунд, не більше.
+            Нова модель розпізнавання, новий вигляд і кілька запобіжників, які ловлять дрібні збої, поки вони не з'їли текст.
           </p>
-        </div>
-
-        <div class="news-lead">
-          <div class="news-lead-copy">
-            <h3>Без мережі нічого не чекає</h3>
-            <p>
-              «Шепіт» бачить, що інтернету нема, і в хмару навіть не стукає. На поганому Wi&#8209;Fi онлайн-перевірці дається 3&nbsp;секунди, ШІ-обробці&nbsp;5, далі вставляється текст Parakeet.
-            </p>
-            <h3>Видно, що пропущено</h3>
-            <p>
-              Якщо перевірки чи ШІ не було, пігулка так і пише. В історії запис отримує позначку «офлайн». Коли мережа повернеться, «Шепіт» сам його доробить, а в поле повторно нічого не вставить.
-            </p>
-          </div>
-          <div class="news-lead-visual" aria-hidden="true">
-            <div class="mini-pill mini-pill-rec">
-              <span class="mini-dot mini-dot-off"></span>
-              <span class="mini-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-              <span class="num">0:07</span>
-              <span class="mini-wifi">без мережі</span>
-            </div>
-            <div class="mini-pill mini-pill-note">Вставлено без онлайн-перевірки</div>
-            <div class="mini-history">
-              <span>09:52 · Telegram · 18 сл.</span>
-              <span class="node-badge node-badge-neutral">офлайн</span>
-              <span class="mini-action">Перевірити онлайн</span>
-            </div>
-          </div>
         </div>
 
         <div class="news-grid">
           <article class="news-item">
-            <h3>Оновлюється з вікна</h3>
-            <p>Починаючи з 1.2.0, «Шепіт» сам перевіряє релізи на GitHub. Коли виходить нова версія, з'являється кнопка «Оновити», а налаштування та історія лишаються.</p>
+            <h3>Parakeet Ultra</h3>
+            <p>Нова локальна модель. На 492 записах автора, порівняних наосліп, Ultra розпізнала краще у 25 розбіжностях із 40, попередня v3 у двох. Швидкість та сама. Якщо Ultra не встановлена або файл пошкоджено, «Шепіт» сам бере v3.</p>
           </article>
           <article class="news-item">
-            <h3>Зниклу модель видно</h3>
-            <p>Якщо хмарний сервіс перестав приймати модель, на яку спирається «Шепіт», у вікні з'явиться попередження. ШІ-режими не ламаються мовчки.</p>
+            <h3>Кінці фраз не обрізаються</h3>
+            <p>Раніше тихе останнє слово іноді зникало разом із «тишею» в кінці запису. Тепер обрізається лише справжня тиша, довша за 1,5 секунди.</p>
           </article>
           <article class="news-item">
-            <h3>ШІ не відповідає замість тебе</h3>
-            <p>З 1.1.1 продиктоване питання чи прохання обробляється як текст. Якщо в режимі «Чиста думка» модель усе ж напише свою відповідь, вставиться твій оригінал.</p>
+            <h3>Esc питає двічі</h3>
+            <p>Перший Esc показує «Скасувати запис? Esc ще раз». Запис зникне, лише якщо натиснути Esc удруге протягом 3 секунд. Випадковим дотиком хвилину диктовки вже не стерти.</p>
           </article>
           <article class="news-item">
-            <h3>Нова пігулка</h3>
-            <p>З'являється плавно, перетікає із запису в розпізнавання, світиться в такт голосу і сіріє, коли мережі нема. Після вставки коротка галочка, після Esc напис «Скасовано». На помилку можна натиснути: відкриється цей запис в історії.</p>
+            <h3>Мікрофон мовчить</h3>
+            <p>Якщо звук не надходить, пігулка одразу каже «Мікрофон мовчить — перевірте звук». Встигнеш перевірити звук, поки не договорив думку.</p>
           </article>
           <article class="news-item">
-            <h3>Виріз під твій MacBook</h3>
-            <p>У режимі «Виріз» індикатор бере ширину справжнього вирізу і виростає з нього в обидва боки.</p>
+            <h3>Одна фраза англійською</h3>
+            <p>Під час запису натисни ⌃ разом із правим Option, і саме ця диктовка піде перекладом англійською. Обраний режим після неї лишається тим самим.</p>
           </article>
           <article class="news-item">
-            <h3>Забутий запис зупиниться сам</h3>
-            <p>Режим «без рук» вимикається після 20&nbsp;секунд тиші й вставляє сказане. Це можна вимкнути в налаштуваннях.</p>
+            <h3>Після збою запис цілий</h3>
+            <p>Якщо програма впала або вимкнулось живлення посеред диктовки, аудіо потрапить в Історію з кнопкою «Повторити».</p>
           </article>
           <article class="news-item">
-            <h3>Видалене можна повернути</h3>
-            <p>Після видалення запису є 5&nbsp;секунд на «Повернути». Режим видаляється лише з другого натискання.</p>
+            <h3>Чиста думка пише грамотно</h3>
+            <p>Режим виправляє текст за чинним українським правописом і бере написання імен і брендів зі Словника.</p>
           </article>
           <article class="news-item">
-            <h3>Словник, що вчиться</h3>
-            <p>Якщо онлайн-перевірка тричі виправила те саме слово, «Шепіт» запропонує додати заміну. Тоді слово буде правильним і без інтернету.</p>
+            <h3>Вчиться з твоїх правок</h3>
+            <p>Після вставки «Шепіт» ще півтори хвилини дивиться на поле. Якщо ти двічі виправиш те саме слово однаково, він запропонує заміну. Зберігаються лише пари слів, сам текст ні.</p>
           </article>
           <article class="news-item">
-            <h3>Нова іконка</h3>
-            <p>«Ш», складена з хвилі. У рядку меню її вже не сплутаєш із системною хвилею, а під час запису вона рухається від голосу.</p>
+            <h3>Оновлення лише підписані</h3>
+            <p>Кнопка «Оновити» ставить тільки реліз, підписаний сертифікатом автора. Якщо перевірка не вдалася, у вікні видно причину.</p>
           </article>
+          <article class="news-item">
+            <h3>Новий вигляд</h3>
+            <p>Помаранчевий мікрофон замість хвилі в іконці і в рядку меню. Під час запису значок наповнюється в такт голосу. Меню в рядку меню знову коротке: запис, режим, мікрофон, історія, налаштування.</p>
+          </article>
+          <article class="news-item">
+            <h3>Вставка лише в потрібне вікно</h3>
+            <p>Текст вставляється, тільки коли вікно, де ти почав говорити, знову попереду. Інакше він чекає в буфері обміну й Історії, і в чужий чат не потрапить.</p>
+          </article>
+          <article class="news-item">
+            <h3>Іконка в Dock лише з вікном</h3>
+            <p>Закрив вікно, і «Шепіт» живе тільки в рядку меню. Відкрив, і він знову в Dock.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="pill">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Пігулка показує, що відбувається</h2>
+          <p class="section-sub">
+            Маленьке вікно запису не забирає фокус, тож курсор лишається в полі. На ньому назва режиму, таймер і рівень голосу. Його можна поставити зверху, знизу, ліворуч, праворуч або просто перетягнути мишкою: «Шепіт» запам'ятає місце.
+          </p>
+        </div>
+
+        <div class="pill-board">
+          <figure class="pill-state">
+            <div class="pill-stage"><img src="assets/pill-recording.webp?v=2" alt="Пігулка під час запису: мікрофон, хвиля, режим «Чиста думка», 0:07, над нею живий текст фрази." loading="lazy" /></div>
+            <figcaption><strong>Запис</strong>Над пігулкою видно, що вже почуто.</figcaption>
+          </figure>
+          <figure class="pill-state">
+            <div class="pill-stage"><img src="assets/pill-esc-confirm.webp?v=2" alt="Пігулка з написом «Скасувати запис? Esc ще раз»." loading="lazy" /></div>
+            <figcaption><strong>Перший Esc</strong>Запис ще живий. Другий Esc за 3 секунди скасує його.</figcaption>
+          </figure>
+          <figure class="pill-state">
+            <div class="pill-stage"><img src="assets/pill-mic-silent.webp?v=2" alt="Пігулка з попередженням «Мікрофон мовчить — перевірте звук»." loading="lazy" /></div>
+            <figcaption><strong>Тихий мікрофон</strong>Попередження з'являється, щойно звук пропав.</figcaption>
+          </figure>
+          <figure class="pill-state">
+            <div class="pill-stage"><img src="assets/pill-english.webp?v=2" alt="Пігулка запису з позначкою EN." loading="lazy" /></div>
+            <figcaption><strong>⌥ + ⌃</strong>Позначка EN: ця фраза піде англійською.</figcaption>
+          </figure>
+          <figure class="pill-state">
+            <div class="pill-stage"><img src="assets/pill-recording-offline.webp?v=2" alt="Пігулка запису із закресленим значком Wi-Fi." loading="lazy" /></div>
+            <figcaption><strong>Без мережі</strong>Текст дає Parakeet, онлайн-перевірку й ШІ можна доробити пізніше з Історії.</figcaption>
+          </figure>
+          <figure class="pill-state">
+            <div class="pill-stage"><img src="assets/pill-done.webp?v=2" alt="Пігулка з галочкою після вставки." loading="lazy" /></div>
+            <figcaption><strong>Вставлено</strong>Коротка галочка, і пігулка зникає.</figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -239,9 +280,9 @@
     <section class="section" id="reliability">
       <div class="wrap">
         <div class="section-head">
-          <h2>Створений, щоб не ламатися посеред робочого дня</h2>
+          <h2>Одна клавіша на весь день</h2>
           <p class="section-sub">
-            Сон ноутбука, інші навушники, вимкнене системою перехоплення клавіш: на кожен із цих випадків у «Шепоті» є запобіжник.
+            Сон ноутбука, навушники, що підключилися посеред дзвінка, система, що вимкнула перехоплення клавіш. На кожен такий випадок у «Шепоті» є запобіжник.
           </p>
         </div>
 
@@ -253,52 +294,56 @@
                 <span class="mac-key-word">option</span>
               </div>
               <div>
-                <h3>Одна клавіша і два жести</h3>
+                <h3>Правий Option і кілька жестів</h3>
                 <p class="keycap-desc">
-                  Якщо правий Option натиснуто заради комбінації з літерою, запис тихо скасовується. Клавіші можна змінити в налаштуваннях.
+                  Якщо Option натиснуто для комбінації з літерою, запис тихо скасовується. Клавіші можна змінити в Налаштуваннях.
                 </p>
               </div>
             </div>
 
             <div class="gesture-list">
               <div class="gesture-row">
-                <strong>Утримання клавіші</strong>
-                <span>Push-to-Talk: відпустив, і текст уже в полі</span>
+                <strong>Тримати</strong>
+                <span>Пишеш, поки тримаєш. Відпустив, і текст у полі</span>
               </div>
               <div class="gesture-row">
-                <strong>Короткий тап (&lt; 280 мс)</strong>
-                <span>Режим «Без рук» для довгих листів і нотаток</span>
+                <strong>Короткий тап</strong>
+                <span>Запис «без рук» до наступного тапу. Після 20 с тиші зупиниться сам</span>
               </div>
               <div class="gesture-row">
-                <strong>Натискання Esc</strong>
-                <span>Чисте скасування запису під час диктування</span>
+                <strong>Esc, потім ще Esc</strong>
+                <span>Скасувати запис. Перший Esc лише питає</span>
               </div>
               <div class="gesture-row">
-                <strong>Комбінація ⌥ ⇧ K</strong>
-                <span>Миттєве перемикання режиму на льоту</span>
+                <strong>⌥ + ⌃</strong>
+                <span>Ця диктовка англійською</span>
+              </div>
+              <div class="gesture-row">
+                <strong>⌥ ⇧ K</strong>
+                <span>Перемкнути режим</span>
               </div>
             </div>
           </div>
 
           <div class="engineering-stack">
             <article class="eng-card">
-              <h3>Свіжа аудіосесія після сну та зміни мікрофона</h3>
+              <h3>Мікрофон лише на час фрази</h3>
               <p>
-                Замість тримати один «завислий» потік цілий день, застосунок відкриває чистий граф AVAudioEngine на актуальному пристрої CoreAudio і плавно перемикається між студійним USB-мікрофоном, AirPods та вбудованим мікрофоном MacBook.
+                «Шепіт» відкриває мікрофон, коли ти почав говорити, і закриває, щойно закінчив. Якщо мікрофон завис, сторож помітить це за 0,8 секунди. З Bluetooth-навушниками програма типово пише з мікрофона Мака: він стартує миттєво й не псує звук музики.
               </p>
             </article>
 
             <article class="eng-card">
-              <h3>Самозцілення перехоплення клавіш та чиста вставка</h3>
+              <h3>Клавіша не «відвалюється»</h3>
               <p>
-                Коли система тимчасово вимикає глобальний CGEventTap під високим навантаженням, сторожовий таймер підіймає його автоматично. Під час вставки примусово очищуються модифікатори клавіатури, тож замість випадкового ⌘⌥V завжди спрацьовує точна вставка тексту.
+                Коли macOS під навантаженням вимикає перехоплення клавіш, сторож вмикає його знову. Вставка надсилає лише ⌘V, без затиснутих модифікаторів, тож замість тексту не спрацює якась інша комбінація.
               </p>
             </article>
 
             <article class="eng-card">
-              <h3>Пауза для музики, курсор на місці</h3>
+              <h3>Музика чекає</h3>
               <p>
-                Плаваючий індикатор працює на рівні панелі NSPanel без активації вікна: тож курсор лишається в полі вводу. На час репліки «Шепіт» ставить музику на паузу або вимикає звук, як обереш.
+                На час диктовки «Шепіт» ставить музику чи YouTube на паузу або притишує, як обереш, і потім відновлює. Фрази, сказані поспіль, вставляються по черзі, кожна у своє вікно.
               </p>
             </article>
           </div>
@@ -309,22 +354,22 @@
     <section class="section" id="engine">
       <div class="wrap">
         <div class="section-head">
-          <h2>Спершу твій Mac, хмара за бажанням</h2>
+          <h2>Спершу твій Мак, хмара за бажанням</h2>
           <p class="section-sub">
-            Повсякденні речення розпізнаються за чверть секунди прямо на твоєму чипі Apple Silicon, а складні англомовні назви за бажанням перевіряє хмарна модель.
+            Звичайні фрази розпізнаються на чипі Apple. Якщо модель засумнівалась у слові чи почула іноземну назву, а в Налаштуваннях є ключ Groq, сумнівне місце перевіряє хмара.
           </p>
         </div>
 
         <div class="engine-panel">
           <div class="engine-node">
-            <h3>NVIDIA Parakeet TDT 0.6B v3 (Apple MLX)</h3>
+            <h3>Parakeet Ultra на Apple MLX</h3>
             <p>
-              Мультимовна модель тримається в пам'яті напоготові. Розпізнає українську, англійську та інші мови без мережі, обрізає тишу на краях і вирівнює гучність.
+              Parakeet Ultra у збірці для Apple MLX тримається в пам'яті напоготові й працює без мережі. Запасна модель Parakeet v3 підхоплює роботу, якщо Ultra нема.
             </p>
             <div class="engine-specs num">
-              <span class="node-badge">100% Офлайн</span>
-              <span>Затримка: ~250 мс</span>
-              <span>Встановлення в 1 клік</span>
+              <span class="node-badge">Без мережі</span>
+              <span>~0,25 с на фразу</span>
+              <span>Встановлення кнопкою</span>
             </div>
           </div>
 
@@ -332,17 +377,17 @@
             <svg width="36" height="24" viewBox="0 0 36 24" fill="none">
               <path d="M2 12h30m0 0-6-6m6 6-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <span>Лише при сумнівних словах або брендах</span>
+            <span>Лише для сумнівних слів і назв</span>
           </div>
 
           <div class="engine-node">
-            <h3>Хмарна перевірка: Groq Whisper Large v3</h3>
+            <h3>Перевірка: Groq Whisper Large v3</h3>
             <p>
-              Працює, коли в налаштуваннях є безкоштовний ключ Groq. Якщо локальна модель засумнівалась у слові чи почула іноземну назву, коротку репліку (до 20 секунд) перевіряють цілою, з довшої надсилають лише сумнівні фрагменти. Без інтернету лишається текст Parakeet.
+              Працює з безкоштовним ключем Groq. Коротку фразу, до 20 секунд, перевіряють цілою, з довшої надсилають лише сумнівні шматки. Мережа отримує 3 секунди, далі вставляється текст Parakeet.
             </p>
             <div class="engine-specs num">
               <span class="node-badge node-badge-neutral">За бажанням</span>
-              <span>Бренди: GitHub, Figma, Notion</span>
+              <span>GitHub, Figma, Notion</span>
             </div>
           </div>
         </div>
@@ -352,15 +397,15 @@
           <dl class="data-list">
             <div>
               <dt>Без ключів</dt>
-              <dd>Голос і текст не залишають Мак. Мережа потрібна, щоб один раз завантажити середовище й модель та перевіряти оновлення на GitHub.</dd>
+              <dd>Голос і текст не залишають Мак. Мережа потрібна, щоб один раз завантажити модель і перевіряти оновлення на GitHub.</dd>
             </div>
             <div>
               <dt>Перевірка слів</dt>
-              <dd>З ключем Groq у типовому гібридному рушії аудіо (уся коротка репліка або фрагменти довшої) і слова з твого словника йдуть на сервери Groq.</dd>
+              <dd>З ключем Groq на його сервери йде аудіо сумнівної фрази чи шматка і до 60 слів зі Словника.</dd>
             </div>
             <div>
               <dt>ШІ-режими</dt>
-              <dd>Текст обробляє Groq або, з ключем Gemini, Google. Разом із ним ідуть назва активної програми та виділений текст або до 600 останніх символів поля. Контекст вимикається в налаштуваннях.</dd>
+              <dd>Текст обробляє Groq, а з ключем Gemini ще й Google. Разом із текстом ідуть назва активної програми та виділений текст або до 600 символів перед курсором. Контекст вимикається в Налаштуваннях.</dd>
             </div>
           </dl>
         </div>
@@ -370,128 +415,58 @@
     <section class="section" id="interface">
       <div class="wrap">
         <div class="section-head">
-          <h2>Усе необхідне всередині одного лаконічного вікна</h2>
+          <h2>Усе в одному вікні</h2>
           <p class="section-sub">
-            Сім вкладок українською: статистика, режими, словник, налаштування, звук, моделі та історія з аудіоплеєром. Є світла й темна теми, вибір мікрофона, чотири варіанти індикатора запису та запуск разом із системою.
+            Головна з фразами дня, Історія з пошуком, Статистика, Режими, Словник, Налаштування, Звук і Моделі. Світла й темна теми, вибір мікрофона, запуск разом із системою. Знімки нижче зроблені самою програмою на вигаданих фразах.
           </p>
         </div>
 
         <div class="tour-shell">
-          <div class="tour-sidebar" role="tablist" aria-label="Розділи програми Шепіт">
-            <button type="button" class="tour-tab" role="tab" aria-selected="true" data-tour="stats">Головна і статистика</button>
-            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-tour="modes">Режими та програми</button>
-            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-tour="vocab">Словник і заміни</button>
-            <button type="button" class="tour-tab" role="tab" aria-selected="false" data-tour="history">Історія та файли</button>
+          <div class="tour-sidebar" role="tablist" aria-label="Розділи програми">
+            <button type="button" class="tour-tab" role="tab" aria-selected="true" aria-controls="pane-history" id="tab-history" data-tour="history">Історія</button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" aria-controls="pane-modes" id="tab-modes" data-tour="modes">Режими</button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" aria-controls="pane-vocab" id="tab-vocab" data-tour="vocab">Словник</button>
+            <button type="button" class="tour-tab" role="tab" aria-selected="false" aria-controls="pane-pillset" id="tab-pillset" data-tour="pillset">Вікно запису</button>
           </div>
 
-          <div class="tour-pane" id="pane-stats" role="tabpanel">
+          <div class="tour-pane" id="pane-history" role="tabpanel" aria-labelledby="tab-history">
             <div>
-              <h3>Наочна швидкість диктування та збережений час</h3>
+              <h3>Жодна фраза не губиться</h3>
               <p class="tour-lead">
-                Програма рахує середній темп мовлення у словах за хвилину, порівнює його з твоєю швидкістю набору на клавіатурі й показує активність по кожному застосунку. Якщо раніше був Superwhisper, його історія підтягнеться автоматично.
+                Історія лежить на Маці. Аудіо зберігається в M4A типово тиждень, можна обрати день, місяць, назавжди або лише текст. Фразу можна скопіювати, переробити в іншому режимі чи повторити, а всю історію експортувати в Markdown, TXT або SRT. Перетягни у вікно будь-який аудіо- чи відеофайл, і «Шепіт» його розшифрує.
               </p>
             </div>
-            <div class="mock-stats-row">
-              <div class="mock-stat">
-                <strong>128 сл/хв</strong>
-                <span>Середня швидкість</span>
-              </div>
-              <div class="mock-stat">
-                <strong>42 800</strong>
-                <span>Надиктовано слів</span>
-              </div>
-              <div class="mock-stat">
-                <strong>14 програм</strong>
-                <span>Активні робочі вікна</span>
-              </div>
-              <div class="mock-stat">
-                <strong>7 год 40 хв</strong>
-                <span>Зекономлений час</span>
-              </div>
-            </div>
+            <figure class="tour-shot"><img src="assets/app-history.webp?v=2" width="1400" height="802" alt="Розділ Історія: пошук, кнопка «Експорт», фрази з часом, програмою, режимом і кнопками «Копіювати», «Інший режим», «Видалити»." loading="lazy" /></figure>
           </div>
 
-          <div class="tour-pane" id="pane-modes" role="tabpanel" hidden>
+          <div class="tour-pane" id="pane-modes" role="tabpanel" aria-labelledby="tab-modes" hidden>
             <div>
-              <h3>Шість готових режимів і свої власні</h3>
+              <h3>Шість режимів і свої</h3>
               <p class="tour-lead">
-                Перемикай режими комбінацією ⌥⇧K або додай свій із власною інструкцією для ШІ. ШІ-режимам потрібен інтернет і ключ Groq або Gemini.
+                «Голос у текст» вставляє, як сказано. «Чиста думка» прибирає обмовки й «ну». Є «Переклад англійською», «Діловий тон», «Git Commit» і «Список задач». Свій режим пишеш власною інструкцією для ШІ. ШІ-режимам потрібні інтернет і ключ Groq або Gemini.
               </p>
             </div>
-            <div class="mock-list">
-              <div class="mock-row">
-                <div>
-                  <strong>Голос у текст</strong>
-                  <p>Точне розпізнавання з пунктуацією без затримки на мовну модель</p>
-                </div>
-                <span class="node-badge">Типовий</span>
-              </div>
-              <div class="mock-row">
-                <div>
-                  <strong>Чиста думка</strong>
-                  <p>Прибирає слова-паразити, повтори й самовиправлення, зберігаючи живий стиль</p>
-                </div>
-                <span class="node-badge node-badge-neutral">ШІ-редагування</span>
-              </div>
-              <div class="mock-row">
-                <div>
-                  <strong>Переклад англійською</strong>
-                  <p>Говориш українською, а вставляє природний англійський текст у робочий чат</p>
-                </div>
-                <span class="node-badge node-badge-neutral">UA в EN</span>
-              </div>
-              <div class="mock-row">
-                <div>
-                  <strong>Діловий тон, Git Commit, Список задач</strong>
-                  <p>Ввічливий лист клієнту, коміт англійською для розробників, чек-лист дій у Markdown</p>
-                </div>
-                <span class="node-badge node-badge-neutral">ШІ-редагування</span>
-              </div>
-            </div>
+            <figure class="tour-shot"><img src="assets/app-modes.webp?v=2" width="1400" height="503" alt="Розділ Режими: шість карток режимів, активний «Голос у текст», кнопка «Новий режим»." loading="lazy" /></figure>
           </div>
 
-          <div class="tour-pane" id="pane-vocab" role="tabpanel" hidden>
+          <div class="tour-pane" id="pane-vocab" role="tabpanel" aria-labelledby="tab-vocab" hidden>
             <div>
-              <h3>Власний словник імен, термінів і миттєвих автозамін</h3>
+              <h3>Словник і заміни</h3>
               <p class="tour-lead">
-                Додай назви проєктів та імена колег: вони стають підказками для хмарної перевірки, а правила автозаміни виправляють розмовні варіанти й без інтернету. Є й голосові команди: «новий абзац», «знак питання», «новий пункт».
+                Впиши, як мають виглядати імена й бренди, і «Чиста думка» з онлайн-перевіркою писатимуть саме так. Автозаміни виправляють типові «гітхаб» і «клод код» навіть без інтернету. Нові заміни «Шепіт» пропонує сам: після того як ти двічі поправив слово або онлайн-перевірка тричі виправила те саме.
               </p>
             </div>
-            <div class="chip-cloud">
-              <span class="vocab-chip">Шепіт</span>
-              <span class="vocab-chip">Apple Silicon</span>
-              <span class="vocab-chip">Claude Code</span>
-              <span class="vocab-chip">DaVinci Resolve</span>
-              <span class="vocab-chip">GitHub</span>
-              <span class="vocab-chip">Figma</span>
-              <span class="vocab-chip">клод код → Claude Code</span>
-              <span class="vocab-chip">гітхаб → GitHub</span>
-            </div>
+            <figure class="tour-shot"><img src="assets/app-vocabulary.webp?v=2" width="1400" height="919" alt="Розділ Словник: перемикач «Вчитися з моїх правок», власні слова й бренди, автоматичні заміни." loading="lazy" /></figure>
           </div>
 
-          <div class="tour-pane" id="pane-history" role="tabpanel" hidden>
+          <div class="tour-pane" id="pane-pillset" role="tabpanel" aria-labelledby="tab-pillset" hidden>
             <div>
-              <h3>Жоден запис не загубиться та розпізнавання будь-яких аудіо і відео</h3>
+              <h3>Вікно запису на свій смак</h3>
               <p class="tour-lead">
-                Історія зберігається на Маці, аудіо стискається в M4A (типово на тиждень, термін можна змінити). Репліку можна прослухати чи скопіювати, а всю історію експортувати в Markdown, TXT або SRT.
+                Чотири вигляди: класичне, міні, у вирізі екрана MacBook або сховане. Місце: зверху, знизу, зліва, справа чи там, куди перетягнеш.
               </p>
             </div>
-            <div class="mock-list">
-              <div class="mock-row">
-                <div>
-                  <strong>Перетягніть сюди .mp3, .m4a, .wav або .mp4</strong>
-                  <p>Розшифровка інтерв'ю та голосових на Маці. З ключем сумнівні фрагменти перевіряються онлайн</p>
-                </div>
-                <span class="node-badge">Працює офлайн</span>
-              </div>
-              <div class="mock-row">
-                <div>
-                  <strong>Записи без онлайн-перевірки позначено</strong>
-                  <p>Кнопки «Перевірити онлайн» і «Обробити ШІ» доробляють їх пізніше, а якщо розпізнавання зірвалося, аудіо лишається і є «Повторити»</p>
-                </div>
-                <span class="node-badge node-badge-neutral">офлайн</span>
-              </div>
-            </div>
+            <figure class="tour-shot"><img src="assets/app-pill-settings.webp?v=2" width="1400" height="715" alt="Налаштування: тема, вигляд вікна запису (Класичне, Міні, Виріз, Сховане), місце показу, гарячі клавіші." loading="lazy" /></figure>
           </div>
         </div>
       </div>
@@ -500,17 +475,17 @@
     <section class="section" id="install">
       <div class="wrap">
         <div class="section-head">
-          <h2>Встановлення за одну хвилину</h2>
+          <h2>Встановлення за хвилину</h2>
           <p class="section-sub">
-            Оскільки реліз поширюється напряму без підписки Apple Developer, найзручніше поставити програму однією командою: вона сама зніме попередження Gatekeeper.
+            Реліз поширюється напряму, без облікового запису Apple Developer, тому macOS при першому запуску насторожиться. Команда в Терміналі знімає це попередження сама.
           </p>
         </div>
 
         <div class="install-grid">
           <div class="install-card">
-            <h3>Через Термінал в один рядок (рекомендовано)</h3>
+            <h3>Один рядок у Терміналі</h3>
             <p>
-              Скопіюй команду, встав у стандартний застосунок «Термінал» на Маці та натисни Enter. Скрипт завантажить свіжий реліз з GitHub у теку Applications без вікон Gatekeeper і одразу відкриє «Шепіт». Далі нові версії ставляться кнопкою в самій програмі.
+              Скопіюй команду, встав у «Термінал» і натисни Enter. Скрипт завантажить свіжий реліз з GitHub у теку «Програми» і відкриє «Шепіт». Далі нові версії ставляться кнопкою в самій програмі.
             </p>
             <div class="install-strip install-strip-full">
               <code class="install-cmd" id="footer-cmd">curl -fsSL https://slavashootit.github.io/shepit/install.sh | zsh</code>
@@ -519,9 +494,9 @@
           </div>
 
           <div class="install-card">
-            <h3>Класичний образ диска .dmg</h3>
+            <h3>Образ диска .dmg</h3>
             <p>
-              Відкрий образ диска та перетягни іконку «Шепіт» у Applications. Якщо macOS не пустить програму, на macOS 15 і новіших відкрий «Системні параметри», «Приватність і безпека» та натисни «Усе одно відкрити». На macOS 14 досить правої кнопки миші та «Відкрити».
+              Відкрий образ і перетягни «Шепіт» у «Програми». Якщо macOS не пускає, на macOS 15 і новіших відкрий «Системні параметри» → «Приватність і безпека» і натисни «Усе одно відкрити». На macOS 14 досить правої кнопки миші й «Відкрити».
             </p>
             <div class="install-card-actions">
               <a class="btn-primary" href="https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg">
@@ -537,18 +512,18 @@
         <div class="steps-list">
           <div class="step-col">
             <span class="step-num num">Крок 1</span>
-            <h3>Надай два системні дозволи</h3>
-            <p>На головному екрані програми натисни «Надати» біля пунктів Мікрофон та Доступність (Accessibility потрібна для автоматичної вставки тексту).</p>
+            <h3>Два дозволи</h3>
+            <p>На головній натисни «Дозволити мікрофон» і «Дозволити вставку». Друге — це Доступність (Accessibility): без неї текст не вставиться сам.</p>
           </div>
           <div class="step-col">
             <span class="step-num num">Крок 2</span>
-            <h3>Завантаж модель в один клік</h3>
-            <p>Перейди у вкладку «Моделі» та натисни «Встановити локальну модель (~2,34 ГБ)». Застосунок сам підготує середовище MLX без термінала.</p>
+            <h3>Модель одною кнопкою</h3>
+            <p>У розділі «Моделі» натисни «Встановити Parakeet Ultra (~1,3 ГБ)». Програма сама підготує все потрібне, Термінал не знадобиться.</p>
           </div>
           <div class="step-col">
             <span class="step-num num">Крок 3</span>
-            <h3>Тисни правий Option і говори</h3>
-            <p>Постав курсор у будь-який месенджер, браузер чи нотатки, затисни правий Option (⌥) і перетворюй думки на текст зі швидкістю мовлення.</p>
+            <h3>Правий Option і говори</h3>
+            <p>Постав курсор у будь-яке поле, затисни правий Option і кажи. Відпустив, і текст уже там.</p>
           </div>
         </div>
       </div>
@@ -558,20 +533,20 @@
       <div class="wrap">
         <div class="section-head">
           <h2>Плани</h2>
-          <p class="section-sub">Цього в програмі ще немає. Це напрямки на майбутнє без дат і обіцянок.</p>
+          <p class="section-sub">Цього в програмі ще нема. Напрямки без дат і обіцянок.</p>
         </div>
         <div class="news-grid plans-grid">
           <article class="news-item">
-            <h3>Режим під кожну програму</h3>
-            <p>Налаштування, де можна обрати, який режим вмикати в месенджері, пошті чи редакторі коду.</p>
+            <h3>Свій режим для кожної програми</h3>
+            <p>Обрати, який режим вмикається в месенджері, пошті чи редакторі коду.</p>
           </article>
           <article class="news-item">
             <h3>Інтерфейс англійською</h3>
-            <p>Перемикач мови для вікон, меню та підказок програми.</p>
+            <p>Перемикач мови для вікон, меню й підказок.</p>
           </article>
           <article class="news-item">
             <h3>ШІ-режими без хмари</h3>
-            <p>Перевірити, чи можна обробляти текст прямо на Маці достатньо швидко та якісно.</p>
+            <p>Перевірити, чи можна обробляти текст на самому Маці досить швидко й добре.</p>
           </article>
         </div>
       </div>
@@ -581,8 +556,8 @@
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="footer-meta">
-        <img src="assets/icon.png?v=1.2" alt="" width="28" height="28" />
-        <span>Шепіт для macOS 14+ на Apple Silicon (M1, M2, M3, M4), ліцензія MIT</span>
+        <img src="assets/icon.png?v=2" alt="" width="28" height="28" />
+        <span>Шепіт для macOS 14+ на Apple Silicon, ліцензія MIT</span>
       </div>
 
       <div class="footer-links">
@@ -593,6 +568,6 @@
     </div>
   </footer>
 
-  <script src="app.js?v=1.2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
