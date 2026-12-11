@@ -20,13 +20,13 @@ Or download **[`Shepit-AppleSilicon.dmg`](https://github.com/slavashootit/shepit
 
 After the first launch:
 1. Allow **Microphone** and **Accessibility** (for instant auto-paste).
-2. Open the **Models** tab and click **Install local model (~2.34 GB)**. The app sets up Apple MLX and downloads the offline model weights.
+2. Open the **Models** tab and click the button to install **Parakeet Ultra (~1.3 GB)**. The app sets up Apple MLX and downloads the offline model.
 
 ---
 
 ## Why Shepit
 
-- **Instant offline recognition on the Apple GPU (`Parakeet TDT 0.6B v3` via MLX):** the model stays warm in memory. A phrase is recognized in ~`0.25 s` with no internet and no subscription (25 languages, including Ukrainian and English).
+- **Instant offline recognition on the Apple GPU (`Parakeet Ultra` via MLX, with `Parakeet v3` as a fallback):** the model stays warm in memory. A phrase is recognized in ~`0.25 s` with no internet and no subscription.
 - **Smart brand-name backup (`Groq Whisper Large v3`):** with a free Groq key, hybrid mode re-checks only the phrases where the local model was unsure of a word or heard a foreign product name.
 - **Two ways to use the right `Option (⌥)`:**
   - **Hold (push-to-talk):** hold `Option` to record, release to paste.
