@@ -175,6 +175,11 @@ def net_reset() -> None:
 # Models a provider answered "gone" for (404, decommissioned, not found): {model_id: provider}.
 # Sent to the app with every answer so a retired model shows up on screen instead of failing silently.
 GONE_MODELS: dict[str, str] = {}
+try:
+    # The app closes an idle worker; the next one inherits what was already known
+    GONE_MODELS.update(json.loads(os.environ.get("SHEPIT_GONE_MODELS") or "{}"))
+except (ValueError, TypeError):
+    pass
 
 
 def _is_gone(code: int, body: str) -> bool:

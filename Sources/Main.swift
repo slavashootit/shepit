@@ -129,11 +129,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         app.updater.start()
 
-        showMainWindow()
+        startedQuietly = Self.launchedWithMac()
+        if startedQuietly {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            showMainWindow()
+        }
+    }
+
+    private var startedQuietly = false
+    private let launchedAt = Date()
+
+    /// Started by macOS at login (login item, autostart script or reopened windows), not by a person.
+    /// Then only the menu bar icon appears.
+    private static func launchedWithMac() -> Bool {
+        if CommandLine.arguments.contains("--background") { return true }
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventID == AEEventID(kAEOpenApplication),
+           event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) {
+            return true
+        }
+        // The other ways leave no mark, but they all happen in the first minutes after the start of the Mac
+        var boot = timeval()
+        var size = MemoryLayout<timeval>.size
+        guard sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0 else { return false }
+        return Date().timeIntervalSince1970 - Double(boot.tv_sec) < 240
     }
 
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // At login macOS may "open" the app a second time; that is not a request to see the window
+        if startedQuietly, Date().timeIntervalSince(launchedAt) < 60 { return false }
         showMainWindow()
         return true
     }
@@ -405,7 +431,8 @@ struct ShepitMain {
         }
 
         let app = NSApplication.shared
-        app.setActivationPolicy(.regular)
+        // The Dock icon comes with the window (showMainWindow), so a quiet start does not flash it
+        app.setActivationPolicy(.accessory)
         let delegate = AppDelegate()
         retainedDelegate = delegate
         app.delegate = delegate

@@ -42,7 +42,12 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         didSet { reloadStats() }
     }
 
-    @Published var sessionPhase: SessionPhase = .idle
+    @Published var sessionPhase: SessionPhase = .idle {
+        didSet {
+            guard sessionPhase != oldValue else { return }
+            engine.setRecording(isRecordingNow)
+        }
+    }
     @Published var inputDevices: [AudioInputDevice] = []
     @Published var historyItems: [RecordingItem] = []
     @Published var historySearch: String = "" {
@@ -141,7 +146,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         recoverUnfinishedRecordings()
 
         hotkeyManager.start()
-        engine.startAndWarmup()
+        engine.start()
 
         NetworkMonitor.shared.onChange = { [weak self] online in
             Task { @MainActor in
@@ -415,6 +420,9 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
             chosenMode = settings.activeMode
         }
         activeSessionMode = chosenMode
+
+        // Load the recogniser while the person speaks; it sleeps between dictations to free memory
+        engine.wake()
 
         // Open the microphone before the slow look at the front window, so the first word is not lost.
         let behind = inflightTranscriptions > 0

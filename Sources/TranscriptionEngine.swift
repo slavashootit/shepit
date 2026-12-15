@@ -42,20 +42,70 @@ final class TranscriptionEngine {
     var onStatusUpdate: ((WorkerStatusInfo) -> Void)?
     /// Mirrors NetworkMonitor; written from the main queue, read when a request is built.
     var isOnline = true
+    /// A recording is on: the model must stay, however long the person speaks. Set from the main queue.
+    func setRecording(_ on: Bool) {
+        ioQueue.async { [weak self] in self?.isRecording = on }
+        if on { wake() }
+    }
+    private var isRecording = false
     private var currentStatus = WorkerStatusInfo()
+
+    /// The loaded model holds ~1.3 GB, and macOS only compresses it while nobody dictates.
+    /// So the worker is closed after this long without work; starting it again takes under a second,
+    /// and that happens while the user is still speaking (see `wake`).
+    /// SHEPIT_IDLE_SECONDS shortens it for a test run.
+    private static let idleLimit = ProcessInfo.processInfo.environment["SHEPIT_IDLE_SECONDS"].flatMap(TimeInterval.init) ?? 180
+    private var idleTimer: DispatchWorkItem?
 
     init() {}
 
-    func startAndWarmup() {
+    /// At launch: read keys and model presence, but leave the model on disk until the first recording.
+    func start() {
         ioQueue.async { [weak self] in
             self?.ensureProcessStarted()
-            self?.sendRawCommand(["cmd": "warmup"], timeout: 45.0) { [weak self] res in
+            self?.scheduleSleep()
+        }
+    }
+
+    /// Called the moment recording starts: the model is ready by the time the phrase ends.
+    func wake() {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.idleTimer?.cancel()
+            self.idleTimer = nil
+            guard self.process?.isRunning != true || !self.currentStatus.isModelLoaded else {
+                self.scheduleSleep()
+                return
+            }
+            self.ensureProcessStarted()
+            self.sendRawCommand(["cmd": "warmup"], timeout: 45.0) { [weak self] res in
                 guard let self else { return }
                 if case .success(let dict) = res {
                     self.applyStatusDict(dict)
                 }
             }
         }
+    }
+
+    /// Restarts the countdown. Runs on ioQueue after every answer.
+    private func scheduleSleep() {
+        idleTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.process?.isRunning == true else { return }
+            // Still working, or a long hands-free recording is on: look again later
+            guard !self.commandInFlight, self.commandQueue.isEmpty, !self.isRecording else {
+                self.scheduleSleep()
+                return
+            }
+            self.killProcessNow()
+            self.currentStatus.isRunning = false
+            self.currentStatus.isModelLoaded = false
+            self.currentStatus.activeMemoryMB = 0
+            let snapshot = self.currentStatus
+            DispatchQueue.main.async { [weak self] in self?.onStatusUpdate?(snapshot) }
+        }
+        idleTimer = work
+        ioQueue.asyncAfter(deadline: .now() + Self.idleLimit, execute: work)
     }
 
     func refreshStatus() {
@@ -323,6 +373,11 @@ final class TranscriptionEngine {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         env["PYTHONUNBUFFERED"] = "1"
+        // A worker that slept must not forget which online models are retired
+        if !currentStatus.goneModels.isEmpty,
+           let known = try? JSONSerialization.data(withJSONObject: currentStatus.goneModels) {
+            env["SHEPIT_GONE_MODELS"] = String(data: known, encoding: .utf8)
+        }
         proc.environment = env
 
         let inPipe = Pipe()
@@ -492,6 +547,7 @@ final class TranscriptionEngine {
                 cb(.failure(NSError(domain: "ShepitWorker", code: -5, userInfo: [NSLocalizedDescriptionKey: errMsg])))
             }
             pumpCommandQueue()
+            scheduleSleep()
         }
     }
 

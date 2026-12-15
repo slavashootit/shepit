@@ -26,7 +26,7 @@ After the first launch:
 
 ## Why Shepit
 
-- **Instant offline recognition on the Apple GPU (`Parakeet Ultra` via MLX, with `Parakeet v3` as a fallback):** the model stays warm in memory. A phrase is recognized in ~`0.25 s` with no internet and no subscription.
+- **Instant offline recognition on the Apple GPU (`Parakeet Ultra` via MLX, with `Parakeet v3` as a fallback):** the model loads the moment you start speaking and frees its memory (~1.3 GB) after 3 idle minutes. A phrase is recognized in ~`0.25 s` with no internet and no subscription.
 - **Smart brand-name backup (`Groq Whisper Large v3`):** with a free Groq key, hybrid mode re-checks only the phrases where the local model was unsure of a word or heard a foreign product name.
 - **Two ways to use the right `Option (⌥)`:**
   - **Hold (push-to-talk):** hold `Option` to record, release to paste.
