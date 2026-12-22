@@ -1,0 +1,24 @@
+/* The Shepit pill living on its own page: hold it and the section you are in gets dictated. */
+body { padding-bottom: 96px; }
+.sl { position: fixed; z-index: 60; left: 50%; bottom: 20px; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); font-family: var(--font-sans); }
+.sl-note { max-width: min(520px, calc(100vw - 32px)); padding: 9px 16px; border-radius: 16px; background: #14110f; color: #f4eee7; box-shadow: inset 0 0 0 1px #443c35, 0 12px 34px rgba(0, 0, 0, .5); font-size: 15px; line-height: 1.4; text-align: center; opacity: 0; transform: translateY(8px); transition: opacity .18s, transform .25s cubic-bezier(.2, .9, .25, 1); pointer-events: none; }
+.sl-note[data-on="true"] { opacity: 1; transform: none; }
+.sl-pill { position: relative; display: flex; align-items: center; gap: 13px; height: 58px; padding: 0 20px 0 9px; border-radius: 29px; border: 0; background: #14110f; color: #f4eee7; box-shadow: inset 0 0 0 1px #443c35, 0 16px 44px rgba(0, 0, 0, .55); font: 500 16px/1 var(--font-sans); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: box-shadow .2s, transform .25s cubic-bezier(.2, 1.3, .4, 1); }
+.sl-pill:hover { box-shadow: inset 0 0 0 1px #6b5c50, 0 16px 44px rgba(0, 0, 0, .55); }
+.sl[data-rec="true"] .sl-pill { transform: scale(1.06); box-shadow: inset 0 0 0 1.5px #ff9a4d, 0 0 calc(18px + var(--lv, 0) * 46px) rgba(255, 154, 77, .5), 0 16px 44px rgba(0, 0, 0, .55); }
+.sl-mic { width: 42px; height: 42px; border-radius: 50%; background: #2e2924; color: #ff9a4d; display: grid; place-items: center; transition: background .15s, color .15s; }
+.sl[data-rec="true"] .sl-mic { background: #ff9a4d; color: #2b1200; }
+.sl-mic svg { width: 21px; height: 21px; }
+.sl-wave { display: flex; align-items: center; gap: 3px; height: 34px; width: 0; overflow: hidden; transition: width .28s cubic-bezier(.2, .9, .25, 1); }
+.sl[data-rec="true"] .sl-wave { width: 141px; }
+.sl-wave i { flex: none; width: 3px; height: 100%; border-radius: 3px; background: #ff9a4d; transform: scaleY(.1); }
+.sl-time { font-variant-numeric: tabular-nums; min-width: 2.6em; color: #d6cdc3; display: none; }
+.sl[data-rec="true"] .sl-time { display: block; } .sl[data-rec="true"] .sl-say { display: none; }
+.sl-key { color: #a89c90; font-size: 14px; }
+.sl[data-rec="true"] .sl-key { display: none; }
+.sl-write { caret-color: transparent; }
+.sl-write::after { content: ""; display: inline-block; width: .08em; height: .92em; margin-left: .08em; vertical-align: -.1em; background: #ff9a4d; animation: sl-blink .9s steps(2) infinite; }
+@keyframes sl-blink { 50% { opacity: 0; } }
+@media (hover: none) { .sl-key { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sl-write::after { animation: none; } .sl-pill, .sl-note, .sl-wave { transition: none; } }
+@media print { .sl { display: none; } }
