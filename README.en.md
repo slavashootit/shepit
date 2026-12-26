@@ -19,7 +19,9 @@ curl -fsSL https://slavashootit.github.io/shepit/install.sh | zsh
 Or download **[`Shepit-AppleSilicon.dmg`](https://github.com/slavashootit/shepit/releases/latest/download/Shepit-AppleSilicon.dmg)** and drag the app into `Applications`.
 
 After the first launch:
-1. Allow **Microphone** and **Accessibility** (for instant auto-paste).
+1. On the home screen, allow the **microphone** and **pasting**. Without the second one the text stays on the clipboard.
+   - macOS 27.3 and later: click “+”, pick Шепіт, choose Override System Protections and confirm the warnings. They are strict because an app with this permission can control the whole Mac. Shepit needs it to hear the recording key and to paste the text.
+   - Older versions: switch Шепіт on in the list.
 2. Open the **Models** tab and click the button to install **Parakeet Ultra (~1.3 GB)**. The app sets up Apple MLX and downloads the offline model.
 
 ---
