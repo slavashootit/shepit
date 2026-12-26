@@ -258,8 +258,8 @@ struct DeskView: View {
                         .foregroundColor(desk.fg)
                         .font(.system(size: 13, weight: .semibold))
                 }
-                if !app.hasAccessibilityPermission {
-                    Button("Дозволити вставку") { app.requestAccessibility() }
+                if !app.hasAccessibilityPermission || app.pastesOnlyIntoChosenApps {
+                    Button(app.pastesOnlyIntoChosenApps ? "Дозволити всюди" : "Дозволити вставку") { app.requestAccessibility() }
                         .buttonStyle(.plain)
                         .foregroundColor(desk.fg)
                         .font(.system(size: 13, weight: .semibold))
@@ -438,7 +438,7 @@ struct DeskView: View {
         case (true, false):
             return "Дозвольте вставку, інакше текст доведеться вставляти вручну."
         case (true, true):
-            return nil
+            return app.pastesOnlyIntoChosenApps ? "Шепіт вставляє текст лише у вибрані програми." : nil
         }
     }
 

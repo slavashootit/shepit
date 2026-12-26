@@ -367,7 +367,7 @@ struct HomeSectionView: View {
 
     @ViewBuilder
     private var permissionsBannerIfNeeded: some View {
-        if !app.hasMicPermission || !app.hasAccessibilityPermission {
+        if !app.hasMicPermission || !app.hasAccessibilityPermission || app.pastesOnlyIntoChosenApps {
             SectionCard(padding: 14) {
                 HStack(spacing: 14) {
                     Image(systemName: "checkmark.shield.fill")
@@ -379,7 +379,9 @@ struct HomeSectionView: View {
                             .font(.system(size: 13, weight: .semibold))
                         Text(!app.hasMicPermission
                              ? "Дозвольте доступ до мікрофона для запису голосу."
-                             : "Увімкніть «Шепіт» у розділі Доступність (Accessibility), щоб програма сама вставляла текст у будь-яке вікно.")
+                             : app.pastesOnlyIntoChosenApps
+                             ? "Зараз «Шепіт» вставляє лише у вибрані програми. Щоб вставляв усюди, дайте повний дозвіл."
+                             : "Дозвольте «Шепоту» керувати іншими програмами, щоб він сам вставляв текст у будь-яке вікно.")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
                     }
@@ -388,8 +390,8 @@ struct HomeSectionView: View {
                         Button("Дозволити мікрофон") { app.requestMicPermission() }
                             .buttonStyle(.borderedProminent)
                     }
-                    if !app.hasAccessibilityPermission {
-                        Button("Увімкнути Доступність") { app.requestAccessibility() }
+                    if !app.hasAccessibilityPermission || app.pastesOnlyIntoChosenApps {
+                        Button(app.pastesOnlyIntoChosenApps ? "Дозволити всюди" : "Дозволити вставку") { app.requestAccessibility() }
                             .buttonStyle(.borderedProminent)
                     }
                 }

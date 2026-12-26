@@ -10,10 +10,6 @@ enum TextInserter {
         var appBundleID: String = ""
     }
 
-    static var isAccessibilityGranted: Bool {
-        AXIsProcessTrusted()
-    }
-
     static func captureActiveContext(targetApp: NSRunningApplication?) -> ActiveContext {
         guard AXIsProcessTrusted() else {
             return ActiveContext(
@@ -63,15 +59,6 @@ enum TextInserter {
         )
     }
 
-    static func promptAccessibilityPermission() {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        let opts = [key: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     static func copyToClipboard(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -83,6 +70,8 @@ enum TextInserter {
         case pasted
         /// Left on the clipboard. `windowGone` means the original window had already closed.
         case notPasted(windowGone: Bool)
+        /// Left on the clipboard: the permission covers only chosen apps, and this one is not among them.
+        case appNotAllowed
     }
 
     private struct InsertJob {
@@ -199,7 +188,9 @@ enum TextInserter {
         let pb = NSPasteboard.general
         // The user copied something in between: that is the clipboard to keep, not the older one
         if pb.changeCount != ourChangeCount { savedOriginal = nil }
-        let chainWantsRestore = job.restore || jobs.contains { $0.restore }
+        // With a limited permission a paste can vanish without an error: the phrase stays on the clipboard
+        let access = AppControl.access
+        let chainWantsRestore = access == .allApps && (job.restore || jobs.contains { $0.restore })
         if chainWantsRestore, savedOriginal == nil {
             savedOriginal = snapshotClipboard(pb)
         }
@@ -212,8 +203,13 @@ enum TextInserter {
             finish(job, .pasted, expectedChangeCount: expectedChangeCount)
             return
         }
-        guard AXIsProcessTrusted() else {
+        guard access != .none else {
             finish(job, .notPasted(windowGone: false), expectedChangeCount: expectedChangeCount)
+            return
+        }
+        let receiver = job.target ?? NSWorkspace.shared.frontmostApplication
+        guard access == .allApps || AppControl.reaches(receiver?.bundleIdentifier) else {
+            finish(job, .appNotAllowed, expectedChangeCount: expectedChangeCount)
             return
         }
 

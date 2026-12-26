@@ -183,8 +183,8 @@ struct ConfigurationSectionView: View {
                                     action: { app.requestMicPermission() }
                                 )
                                 permissionPill(
-                                    title: "Доступність (авто-вставка ⌘V)",
-                                    granted: app.hasAccessibilityPermission,
+                                    title: app.pastesOnlyIntoChosenApps ? "Вставка ⌘V (лише у вибрані програми)" : "Вставка тексту (⌘V)",
+                                    granted: app.hasAccessibilityPermission && !app.pastesOnlyIntoChosenApps,
                                     action: { app.requestAccessibility() }
                                 )
                                 Spacer()

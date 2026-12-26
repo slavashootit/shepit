@@ -59,6 +59,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     @Published var hasMicPermission: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
+    /// Since macOS 27.3 the permission may cover only the apps the user picked.
+    @Published var pastesOnlyIntoChosenApps: Bool = false
     @Published var launchOnLogin: Bool = false
 
     @Published var playingItemID: String? = nil
@@ -261,10 +263,13 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func refreshPermissions() {
         let micAuth = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        let axAuth = TextInserter.isAccessibilityGranted
-        if micAuth != hasMicPermission || axAuth != hasAccessibilityPermission {
+        let access = AppControl.access
+        let axAuth = access != .none
+        let limited = access == .chosenApps
+        if micAuth != hasMicPermission || axAuth != hasAccessibilityPermission || limited != pastesOnlyIntoChosenApps {
             hasMicPermission = micAuth
             hasAccessibilityPermission = axAuth
+            pastesOnlyIntoChosenApps = limited
         }
     }
 
@@ -278,7 +283,30 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func requestAccessibility() {
-        TextInserter.promptAccessibilityPermission()
+        guard AppControl.needsGuide else { return AppControl.openSettings() }
+        NSApp.activate(ignoringOtherApps: true)
+        if Self.accessGuide(again: AppControl.access == .chosenApps).runModal() == .alertFirstButtonReturn {
+            AppControl.openSettings()
+        }
+    }
+
+    /// Since macOS 27.3 the app is added to the list by hand, past five warnings: say what to press there.
+    static func accessGuide(again: Bool) -> NSAlert {
+        let name = AppControl.settingName
+        let first = again
+            ? "Виберіть «Шепіт» у списку, приберіть його кнопкою «−» і додайте знову кнопкою «+»."
+            : "Натисніть «+» і виберіть «Шепіт»."
+        let guide = NSAlert()
+        guide.messageText = "Дозвольте Шепоту вставляти текст"
+        guide.informativeText = "Відкриється розділ «\(name.uk)» (\(name.en)).\n\n1. \(first)\n"
+            + "2. Виберіть «Обійти засоби безпеки системи» (Override System Protections). "
+            + "Якщо вибрати лише окремі програми, у решту текст не вставиться.\n"
+            + "3. Підтвердьте попередження і введіть пароль.\n\n"
+            + "macOS так попереджає про кожну програму, що керує іншими. Шепоту потрібно це, щоб чути клавішу запису "
+            + "й вставляти текст там, де стоїть курсор."
+        guide.addButton(withTitle: "Відкрити параметри")
+        guide.addButton(withTitle: "Пізніше")
+        return guide
     }
 
     func refreshLaunchOnLoginState() {
@@ -713,14 +741,17 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     }
                     let missed = mode.autoPaste && !pastedViaAX
                     // Without Accessibility nothing can be pasted; otherwise the window just did not come forward
-                    let allowed = TextInserter.isAccessibilityGranted
+                    let allowed = AppControl.access != .none
+                    let appLeftOut = result == .appNotAllowed
                     if self.hudMustStay() {
                         if missed {
                             self.statusBannerMessage = windowGone
                                 ? "Фразу збережено в Історії і в буфері. Вікно, куди вона мала вставитись, уже закрите."
+                                : appLeftOut
+                                ? "Фраза в буфері (⌘V). Шепоту не дозволено вставляти в цю програму."
                                 : (allowed
                                     ? "Не вдалося повернутися у вікно, тому фраза в буфері (⌘V) і в Історії."
-                                    : "Фраза в буфері (⌘V). Щоб вставляти самій, увімкніть Доступність.")
+                                    : "Фраза в буфері (⌘V). Щоб вставлялася сама, дозвольте вставку в Налаштуваннях.")
                         }
                         return
                     }
@@ -730,11 +761,12 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
                             icon: "doc.on.clipboard.fill",
                             message: windowGone
                                 ? "У буфері й в Історії. Вікно, куди фраза мала вставитись, уже закрите."
-                                : (allowed ? "Не вдалося повернутися у вікно · текст у буфері (⌘V)" : "У буфері (⌘V) · Увімкніть Доступність для авто-вставки"),
+                                : appLeftOut ? "У буфері (⌘V) · Цю програму Шепоту не дозволено"
+                                : (allowed ? "Не вдалося повернутися у вікно · текст у буфері (⌘V)" : "У буфері (⌘V) · Дозвольте вставку в Налаштуваннях"),
                             duration: 2.8,
                             tone: .neutral,
                             onTap: { [weak self] in
-                                self?.onOpenMainWindowRequested?(windowGone || allowed ? .history : .configuration)
+                                self?.onOpenMainWindowRequested?(windowGone || (allowed && !appLeftOut) ? .history : .configuration)
                             }
                         )
                     } else if let note = Self.offlineNote(for: resp) {
