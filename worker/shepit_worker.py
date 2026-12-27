@@ -575,7 +575,8 @@ def call_groq_whisper(
 def apply_voice_commands_and_smart_formatting(
     text: str, enable_commands: bool = True, enable_smart_formatting: bool = True
 ) -> str:
-    clean = text.strip()
+    # Speech has no line breaks of its own: from here on, every "\n" is one the author asked for
+    clean = re.sub(r"\s+", " ", text).strip()
     if not clean:
         return ""
 
@@ -589,9 +590,10 @@ def apply_voice_commands_and_smart_formatting(
 
     # 2. Voice formatting commands
     if enable_commands:
-        # Paragraphs and line breaks
-        res = re.sub(r"(?i)\b(?:з нового рядка|новий рядок)\b", "\n", res)
-        res = re.sub(r"(?i)\b(?:з нового абзацу|новий абзац)\b", "\n\n", res)
+        # Paragraphs and line breaks. The recognizer sets commands off with commas and full stops: those go too
+        before, after = r"(?i)[\s,;]*\b", r"\b[\s.,;:!?…—–-]*"
+        res = re.sub(before + r"(?:з нового рядка|новий рядок)" + after, "\n", res)
+        res = re.sub(before + r"(?:з нового абзацу|новий абзац)" + after, "\n\n", res)
 
         # Punctuations
         res = re.sub(r"(?i)\s*\bзнак оклику\b", "!", res)
@@ -606,9 +608,11 @@ def apply_voice_commands_and_smart_formatting(
         res = re.sub(r"(?i)\bв лапках\s+([^\n,.]+)", r"«\1»", res)
         res = re.sub(r"(?i)\bвідкрий лапки\s*(.*?)\s*закрий лапки\b", r"«\1»", res)
 
-        # Markdown tasks / bullets
-        res = re.sub(r"(?i)\b(?:новий пункт|наступний пункт)\b", "\n- ", res)
-        res = re.sub(r"(?i)\b(?:перший пункт|пункт перший)\b", "- ", res)
+        # Markdown tasks / bullets. «Перший пункт» on its own is ordinary speech, not the start of a list
+        next_item = before + r"(?:новий пункт|наступний пункт)" + after
+        if re.search(next_item, res):
+            res = re.sub(before + r"(?:перший пункт|пункт перший)" + after, "\n- ", res)
+            res = re.sub(next_item, "\n- ", res)
 
     # 3. Smart numbers, currencies, dates
     if enable_smart_formatting:
@@ -706,6 +710,9 @@ def build_llm_system_prompt(llm_mode: str, custom_prompt: str, context: dict | N
             "Ти редактор живого диктування. Прибери тільки випадкові обмовки, заїкання, "
             "слова-паразити («ну», «ем», «типу», «коротше» коли вони порожні) та явні самовиправлення "
             "(наприклад «у вівторок, ні, в середу» -> «в середу»). "
+            "Якщо автор явно диктує список («перше…, друге…», «пункт один…»), оформи його списком, кожен пункт "
+            "з нового рядка; звичайний перелік через кому лишай у реченні. Переноси рядків, які вже є в тексті, "
+            "збережи, а нових поза списком не додавай. "
             "Збережи мову оригіналу, всі факти, цифри, назви брендів і природний живий голос автора. "
             "Не додавай нічого від себе. Поверни ТІЛЬКИ готовий текст без лапок і коментарів."
         ) + UKRAINIAN_SPELLING_RULES
@@ -862,7 +869,10 @@ def apply_llm_postprocess(
 def apply_replacements_and_format(
     text: str, replacements: list[dict], autocapitalize: bool
 ) -> str:
-    res = re.sub(r"\s+", " ", text).strip()
+    # Line breaks are the author's or belong to a list: tidy the spaces around them, keep the breaks and indents
+    res = re.sub(r"(?<=\S)[^\S\n]+", " ", text)
+    res = re.sub(r"[^\S\n]+(?=\n)", "", res)
+    res = re.sub(r"\n{3,}", "\n\n", res).strip()
     if not res:
         return ""
     for item in replacements:

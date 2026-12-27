@@ -1644,7 +1644,8 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
                 srt += "\(idx + 1)\n"
                 srt += "\(srtTime(start)) --> \(srtTime(end))\n"
-                srt += "\(item.text)\n\n"
+                // A blank line ends a subtitle, so a paragraph break inside one becomes a plain line break
+                srt += "\(item.text.replacingOccurrences(of: "\n\n", with: "\n"))\n\n"
             }
             content = srt
 

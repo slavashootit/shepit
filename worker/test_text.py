@@ -66,6 +66,41 @@ class TextTests(unittest.TestCase):
         )
 
 
+class LineBreakTests(unittest.TestCase):
+    """What the author asked to put on a new line must still be there when the text is pasted."""
+
+    @staticmethod
+    def dictate(said):
+        return worker.apply_replacements_and_format(
+            worker.apply_voice_commands_and_smart_formatting(said), [], autocapitalize=True)
+
+    def test_new_line_and_new_paragraph(self):
+        self.assertEqual(self.dictate("купи молоко новий рядок купи хліб"), "Купи молоко\nкупи хліб")
+        self.assertEqual(self.dictate("Дякую. Новий абзац. Тепер про зйомку."), "Дякую.\n\nТепер про зйомку.")
+
+    def test_punctuation_the_recognizer_puts_around_a_command_goes_with_it(self):
+        self.assertEqual(self.dictate("Купи молоко. Новий рядок. Купи хліб."), "Купи молоко.\nКупи хліб.")
+        self.assertEqual(self.dictate("Купи молоко, з нового рядка, купи хліб"), "Купи молоко\nкупи хліб")
+
+    def test_dictated_bullets(self):
+        self.assertEqual(
+            self.dictate("Список покупок: перший пункт молоко, новий пункт хліб, наступний пункт, сир"),
+            "Список покупок:\n- молоко\n- хліб\n- сир")
+
+    def test_first_item_alone_is_ordinary_speech(self):
+        self.assertEqual(self.dictate("Перший пункт, третій і четвертий"), "Перший пункт, третій і четвертий")
+
+    def test_breaks_nobody_dictated_do_not_appear(self):
+        self.assertEqual(self.dictate("перше\n речення   і друге"), "Перше речення і друге")
+
+    def test_a_list_from_the_model_keeps_its_lines(self):
+        self.assertEqual(
+            worker.apply_replacements_and_format(
+                "Завдання:  \n- відкрити гітхаб\n  - перевірити   збірку\n\n\n\nГотово",
+                [{"from": "гітхаб", "to": "GitHub"}], autocapitalize=True),
+            "Завдання:\n- відкрити GitHub\n  - перевірити збірку\n\nГотово")
+
+
 class FakeProviders:
     """Stands in for urlopen: every model repeats the dictation, cut at its token limit like the real ones."""
 
