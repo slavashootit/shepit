@@ -299,7 +299,7 @@ final class AppState: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let guide = NSAlert()
         guide.messageText = "Дозвольте Шепоту вставляти текст"
         guide.informativeText = "Відкриється розділ «\(name.uk)» (\(name.en)).\n\n1. \(first)\n"
-            + "2. Виберіть «Обійти засоби безпеки системи» (Override System Protections). "
+            + "2. Натисніть «Обхід системних захистів» (Override System Protections), а не «Оберіть програми». "
             + "Якщо вибрати лише окремі програми, у решту текст не вставиться.\n"
             + "3. Підтвердьте попередження і введіть пароль.\n\n"
             + "macOS так попереджає про кожну програму, що керує іншими. Шепоту потрібно це, щоб чути клавішу запису "
